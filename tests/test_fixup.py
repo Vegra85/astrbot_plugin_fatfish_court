@@ -63,6 +63,9 @@ SCHEMA = json.loads((d / "_conf_schema.json").read_text(encoding="utf-8"))["fixu
 ]  # v0.1.0（法庭）：纠错庭的配置在 fixup 这一组
 MAIN = (d / "main.py").read_text(encoding="utf-8")
 META = (d / "metadata.yaml").read_text(encoding="utf-8")
+# 版本号从 metadata.yaml 读（统一做法六.5：单测里不写死版本号，升版本时不用改这个测试）；写法 vX.Y.Z
+MVER = re.search(r"(?m)^version:\s*[\"']?v(\d+\.\d+\.\d+)[\"']?\s*$", META)
+PVER = MVER.group(1) if MVER else "?"
 
 # ═══════════════ 1 配置 / 元数据 / 钩子优先级 ═══════════════
 print("[1 配置 / 元数据 / 钩子优先级]")
@@ -101,12 +104,12 @@ check(
 check(
     "name: astrbot_plugin_fatfish_court" in META
     and "license: MIT" in META
-    and "version: v0.3.2" in META
+    and MVER is not None
     and "author: Vegra85" in META
     and "repo: https://github.com/Vegra85/astrbot_plugin_fatfish_court" in META,
-    "metadata.yaml：名字 / 许可证 MIT / 版本 / 作者 / 仓库",
+    "metadata.yaml：名字 / 许可证 MIT / 版本（vX.Y.Z）/ 作者 / 仓库",
 )
-check('VERSION = "0.3.2"' in MAIN, "main.py 的版本号跟 metadata 一样")
+check(MVER is not None and f'VERSION = "{PVER}"' in MAIN, "main.py 的版本号跟 metadata 一样", PVER)
 
 
 def prio(src, name):
@@ -159,9 +162,13 @@ for pname, pat in (
         s = sib.read_text(encoding="utf-8")
         ok = bool(re.search(pat, s))
         if pname.endswith("alive"):
+            try:  # 比值、不比写法：活人感 11-27 把「1000000」改写成了「10**6」（文件里不放 6 位以上的数），值没变
+                wp = eval(prio(s, "WAIT_PRIORITY") or "None", {"sys": sys})
+            except Exception:  # noqa: BLE001
+                wp = None
             ok = (
                 ok
-                and prio(s, "WAIT_PRIORITY") == "1000000"
+                and wp == 10**6
                 and "on_llm_request(priority=40)" in s
             )
         check(ok, f"（旁边有 {pname}）它代码里的优先级跟上面写的一样")

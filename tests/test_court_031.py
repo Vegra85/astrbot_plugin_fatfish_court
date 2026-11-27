@@ -766,7 +766,10 @@ except Exception as e:  # noqa: BLE001
     MAINMOD, err = None, repr(e)
 check(MAINMOD is not None, "main.py 在假的 astrbot 包上能导入", err)
 META = (d / "metadata.yaml").read_text(encoding="utf-8")
-check(MAINMOD is not None and MAINMOD.VERSION == "0.3.2" and "version: v0.3.2" in META, "回退检查：版本号 0.3.1（main.py 和 metadata.yaml 一样）",
+# 版本号从 metadata.yaml 读（统一做法六.5：单测里不写死版本号，升版本时不用改这个测试）
+MVER = re.search(r"(?m)^version:\s*[\"']?v(\d+\.\d+\.\d+)[\"']?\s*$", META)
+check(MAINMOD is not None and MVER is not None and MAINMOD.VERSION == MVER.group(1),
+      "回退检查：版本号（main.py 的 VERSION 和 metadata.yaml 的 version 一样）",
       (getattr(MAINMOD, "VERSION", None), re.findall(r"version: .*", META)))
 check(
     "from astrbot.api import AstrBotConfig, logger" in (d / "main.py").read_text(encoding="utf-8")

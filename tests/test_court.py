@@ -74,6 +74,9 @@ def e1_ok(s):
 SCHEMA = json.loads((d / "_conf_schema.json").read_text(encoding="utf-8"))
 MAIN = (d / "main.py").read_text(encoding="utf-8")
 META = (d / "metadata.yaml").read_text(encoding="utf-8")
+# 版本号从 metadata.yaml 读（统一做法六.5：单测里不写死版本号，升版本时不用改这个测试）；写法 vX.Y.Z
+MVER = re.search(r"(?m)^version:\s*[\"']?v(\d+\.\d+\.\d+)[\"']?\s*$", META)
+PVER = MVER.group(1) if MVER else "?"
 
 # ═══════════════ 1 配置 / 元数据 / 钩子 ═══════════════
 print("[1 配置 / 元数据 / 钩子]")
@@ -145,15 +148,17 @@ check(
     "name: astrbot_plugin_fatfish_court" in META
     and "display_name: 鱼力max · 法庭" in META
     and "license: MIT" in META
-    and "version: v0.3.2" in META
+    and MVER is not None
     and "author: Vegra85" in META
     and "repo: https://github.com/Vegra85/astrbot_plugin_fatfish_court" in META,
-    "metadata.yaml：名字 / 显示名 / 许可证 MIT / 版本 / 作者 / 仓库",
+    "metadata.yaml：名字 / 显示名 / 许可证 MIT / 版本（vX.Y.Z）/ 作者 / 仓库",
 )
 check(
-    'VERSION = "0.3.2"' in MAIN
+    MVER is not None
+    and f'VERSION = "{PVER}"' in MAIN
     and 'PLUGIN_NAME = "astrbot_plugin_fatfish_court"' in MAIN,
     "main.py 的版本号、插件名跟 metadata 一样",
+    PVER,
 )
 
 

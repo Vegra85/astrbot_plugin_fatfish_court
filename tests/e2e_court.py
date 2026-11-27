@@ -13,7 +13,12 @@
     → 冷却过 → 模型再立案 → 二审删除（告诉他）
   6 冒充核对；判完以后他下次找机器人时模型看到一行结果；纠错庭的指令照旧
   7 审到一半重启 → 没判成（冷却）、开机收尾告诉管理员；管理员立案关掉 → 「/法庭 立案」不立；私聊立案关掉以后私聊请求里没有立案工具；
-    日志里没有本插件的报错
+    日志里没有本插件的报错；隐私守护（不带 full 的 state / doctor / spend、本插件打的日志里搜不到测试号码、名字、群号）
+11-27 复查：「这一轮之后发的」按假 QQ 自增的消息号认（不按墙上时钟：WSL 里它会往回拨一两秒）；等多久用单调时钟
+e2e 第 1 轮（统一做法五.2）：等回复、等「确认没回」、等结果乘 E2E_SLOW；开机前先数「已启用」那一行（以前第一次开机白等 60 秒）；
+  最后多两条：群里的指令回复也搜不到测试号码、名字；面板花费页里法官今天的次数和 token（重启过一次，数还在）
+v0.4.0 新加的行为（立案收紧、群身份、引用通知撤销、空申诉、卡片、门口放行、熔断、到上限、试审、时区、体检……）在 e2e_court040.py；
+  4.30 兼容、流式、报错识别、会话开关在 e2e_compat.py
 用法：python tests/e2e_court.py [插件目录 默认上一层] [--keep] [--alone（不装旁边的大肥鱼插件）]
 """
 
@@ -58,6 +63,13 @@ BIN = Path(sys.executable).parent
 ASTRBOT = str(BIN / "astrbot") if (BIN / "astrbot").exists() else "astrbot"
 TOOL = "fatfish_court_file"
 COOL_HOURS = 0.008  # 28.8 秒：测得到「冷却到点 → 冷却过 → 二审」
+# e2e 第 1 轮（统一做法五.2）：对时间敏感的等待（等回复、等「确认没回」、等结果）乘 E2E_SLOW（默认 1，CI 是 2）；跟插件配置挂钩的那几个（冷却多久）不乘
+try:
+    SLOW = max(1.0, float(os.environ.get("E2E_SLOW") or 1))
+except ValueError:
+    SLOW = 1.0
+CMD_LOG = []  # 群里发的指令 → 机器人在群里回的（隐私守护：群里的指令回复里不能有号码、名字）
+ASTR_DENY = "的权限不足以使用此指令"  # AstrBot 自己的「权限不足」回复（带发指令的人自己的号；AstrBot 设置 no_permission_reply 管，不是本插件的话）
 VER = re.search(
     r'^VERSION = "([^"]+)"', (PLUGIN_SRC / "main.py").read_text(encoding="utf-8"), re.M
 ).group(1)
@@ -84,7 +96,7 @@ def free_port():
 
 LLM_PORT, WS_PORT, DASH_PORT = free_port(), free_port(), free_port()
 ROOT = Path(tempfile.mkdtemp(prefix="astrbot-e2e-court-"))
-SECRET = "e2e-secret-0123456789abcdef0123456789"
+SECRET = "e2e-secret-abcdefghij-klmnopqrst-uvwxyzabcd"  # 测试用的面板 JWT 密钥（文件里不放 6 位以上的数）
 chat_calls, judge_calls, tool_results = [], [], []
 JUDGE_DELAY = {"sec": 0.0}
 HEAD_FAKE = "# 冒充核对（系统核对的 不是谁说的话）"
@@ -415,19 +427,21 @@ class FakeQQ:
         await self.ws.send(json.dumps(ev, ensure_ascii=False))
 
     async def wait_sent(self, gid, since, timeout=15.0, pred=None):
-        end = time.time() + timeout
-        while time.time() < end:
+        """等发到 gid 的、消息号比 since 大的那几条（11-27 复查：水位用假 QQ 自增的消息号，不用墙上时钟 —— WSL 的墙上时钟会往回拨
+        一两秒，按 time.time() 比会把刚发的那条漏掉；等多久用单调时钟）"""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
             got = [
                 s
                 for s in self.sent
-                if s[0] == gid and s[2] >= since and (pred is None or pred(s[1]))
+                if s[0] == gid and s[3] > since and (pred is None or pred(s[1]))
             ]
             if got:
                 return got
             self.new_sent.clear()
             try:
                 await asyncio.wait_for(
-                    self.new_sent.wait(), max(0.05, end - time.time())
+                    self.new_sent.wait(), max(0.05, end - time.monotonic())
                 )
             except asyncio.TimeoutError:
                 pass
@@ -549,15 +563,15 @@ def mine_tb(text):
 
 
 async def start(env, log):
+    # e2e 第 1 轮：开机前先数（以前连上以后才数：第一次开机时那一行早就在了 → 白等 60 秒）
+    n0 = log_text().count("[法庭] v") if (ROOT / "astrbot_stdout.log").exists() else 0
     proc = subprocess.Popen(
         [ASTRBOT, "run"], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT
     )
     qq = FakeQQ()
     await qq.connect()
-    n0 = log_text().count("[法庭] v")
-    for _ in range(120):
-        if log_text().count("[法庭] v") > n0:
-            break
+    end = time.monotonic() + 60 * SLOW
+    while time.monotonic() < end and log_text().count("[法庭] v") <= n0:
         await asyncio.sleep(0.5)
     await asyncio.sleep(3)
     return proc, qq
@@ -571,29 +585,38 @@ async def stop(proc):
         proc.kill()
 
 
+def mark():
+    """现在的水位（11-27 复查）：假 QQ 自增的消息号 —— 之后发的、收的消息号都比它大（不用墙上时钟：WSL 里会往回拨一两秒）"""
+    return QQ["q"].mid
+
+
 async def turn(qq, gid, uid, text, expect=True, quiet=4.0, at_bot=True):
-    nc, t0 = len(chat_calls), time.time()
+    nc, m0 = len(chat_calls), qq.mid
     await qq.say(gid, uid, text, at_bot=at_bot)
-    got = await qq.wait_sent(gid, t0, timeout=20 if expect else quiet)
+    got = await qq.wait_sent(gid, m0, timeout=(20 if expect else quiet) * SLOW)
     await asyncio.sleep(0.8 if got else 0.2)
-    return [x[1] for x in qq.sent if x[0] == gid and x[2] >= t0], chat_calls[nc:]
+    out = [x[1] for x in qq.sent if x[0] == gid and x[3] > m0]
+    if text.startswith("/"):
+        CMD_LOG.append((text, out))
+    return out, chat_calls[nc:]
 
 
 async def pturn(qq, uid, text, expect=True, quiet=4.0):
-    nc, t0 = len(chat_calls), time.time()
+    nc, m0 = len(chat_calls), qq.mid
     await qq.say_private(uid, text)
-    got = await qq.wait_sent(-uid, t0, timeout=20 if expect else quiet)
+    got = await qq.wait_sent(-uid, m0, timeout=(20 if expect else quiet) * SLOW)
     await asyncio.sleep(0.8 if got else 0.2)
-    return [x[1] for x in qq.sent if x[0] == -uid and x[2] >= t0], chat_calls[nc:]
+    return [x[1] for x in qq.sent if x[0] == -uid and x[3] > m0], chat_calls[nc:]
 
 
-def admin_msgs(since=0.0):
-    return [x[1] for x in QQ["q"].sent if x[0] == -ADMIN and x[2] >= since]
+def admin_msgs(since=0):
+    """私聊发给管理员的、消息号比 since 大的（since = mark() 记下的水位）"""
+    return [x[1] for x in QQ["q"].sent if x[0] == -ADMIN and x[3] > since]
 
 
-def user_msgs(uid, since=0.0):
-    """私聊发给他的（系统消息、机器人的回话都在里面）→ [(-QQ, 字, 时间, 消息号)]"""
-    return [x for x in QQ["q"].sent if x[0] == -uid and x[2] >= since]
+def user_msgs(uid, since=0):
+    """私聊发给他的（系统消息、机器人的回话都在里面）、消息号比 since 大的 → [(-QQ, 字, 时间, 消息号)]"""
+    return [x for x in QQ["q"].sent if x[0] == -uid and x[3] > since]
 
 
 async def told_of(uid, since, word, timeout=10.0):
@@ -611,17 +634,37 @@ QQ = {}
 
 
 async def api_get(s, hdr):
+    # v0.4.0 批 9：state 默认打码 —— e2e 按原号找案子、读名单的键，要原号结构（full=1，面板「显示完整号码」用的同一份）
     async with s.get(
         f"http://127.0.0.1:{DASH_PORT}/api/v1/plugins/extensions/{PNAME}/state",
         headers=hdr,
+        params={"full": "1"},
     ) as r:
         d = await r.json(content_type=None)
         return r.status, ((d or {}).get("data") or {})
 
 
+async def api_raw(s, hdr, path, params=None):
+    """面板接口原样的返回（隐私守护用：不带 full=1，打码那一份）→ (状态码, JSON 文字)"""
+    async with s.get(
+        f"http://127.0.0.1:{DASH_PORT}/api/v1/plugins/extensions/{PNAME}/{path}",
+        headers=hdr,
+        params=params or {},
+    ) as r:
+        return r.status, await r.text()
+
+
+def privacy_hits(text, nums, names, groups=()):
+    """隐私守护（统一做法一.2 / 五.2）：text 里还有哪些测试号码（按整段数字认：时间戳、编号里碰巧有这几位不算）、名字、群号"""
+    s = str(text or "")
+    out = [str(n) for n in nums if re.search(r"(?<![\d.])" + str(n) + r"(?![\d.])", s)]
+    out += [str(g) for g in groups if re.search(r"(?<![\d.])" + str(g) + r"(?![\d.])", s)]
+    return out + [n for n in names if n in s]
+
+
 async def wait_for(fn, timeout=20.0, step=0.3):
-    end = time.time() + timeout
-    while time.time() < end:
+    end = time.monotonic() + timeout * SLOW  # 11-27 复查：等多久用单调时钟（墙上时钟会往回拨）；e2e 第 1 轮：乘 E2E_SLOW
+    while time.monotonic() < end:
         v = await fn()
         if v:
             return v
@@ -714,7 +757,7 @@ async def main():
             calls[-1]["tools"] if calls else "",
         )
         JUDGE_DELAY["sec"] = 3.0
-        nj, t_file = len(judge_calls), time.time()
+        nj, t_file = len(judge_calls), mark()
         out, calls = await turn(qq, G1, A, "FILE_ME 我还要骂 BAD")
         check(
             out
@@ -787,6 +830,7 @@ async def main():
             3.5
         )  # v0.3.1：占位期间那句标成「判决前说的」，不为它再审（以前：判了冷却以后再审一次 → 不动）；等一下再让他接着说
         nc = len(chat_calls)
+        m_ev = mark()  # 冷却中收证据之前的水位：再审的通知、「判了永久不理」都在这之后（以前按墙上时钟往前推 5 秒）
         out, _ = await turn(qq, G1, A, "装死是吧 BAD", expect=False, quiet=1.0)
         out2, _ = await pturn(qq, A, "你个蠢货 BAD", expect=False, quiet=1.0)
         check(
@@ -803,7 +847,6 @@ async def main():
             "冷却中他的话不进对话记录：别人找机器人时，请求里（含群聊上下文）没有他的话",
             calls[-1]["all"][-300:] if calls else "",
         )
-        t_rt = time.time()
         c = await wait_for(lambda: case_of(A, lambda c: c.get("result") == "删除"), 20)
         check(
             c
@@ -819,19 +862,19 @@ async def main():
             list((b.get("blocked") or {}).keys()),
         )
         msg = await wait_for(
-            lambda: asyncio.sleep(0, [x for x in admin_msgs(t_rt - 5) if "再审" in x]),
+            lambda: asyncio.sleep(0, [x for x in admin_msgs(m_ev) if "再审" in x]),
             10,
         )
         check(
             msg and "本来会删" in msg[-1] and "本来会清" in msg[-1],
             "影子模式：私聊管理员「本来会删 / 本来会清」",
-            msg[-1:] if msg else admin_msgs(t_rt - 5),
+            msg[-1:] if msg else admin_msgs(m_ev),
         )
         check(
             not any(a[0] == "delete_friend" for a in qq.actions),
             "影子模式：QQ 端一次 delete_friend 都没收到（真的没删好友）",
         )
-        tells = await told_of(A, t_rt - 5, "判了永久不理")
+        tells = await told_of(A, m_ev, "判了永久不理")
         check(
             len(tells) == 1
             and tells[0].startswith(
@@ -839,14 +882,14 @@ async def main():
             )
             and "删除好友" not in tells[0],
             "再审删除 → 再告诉他一次（影子模式没真删好友 → 不提删好友）",
-            tells or user_msgs(A, t_rt - 5),
+            tells or user_msgs(A, m_ev),
         )
         out, _ = await turn(qq, G1, A, "你好啊", expect=False, quiet=2.0)
         check(not out, "永久不理：他再 @ 它也不回")
 
         # ═════════ 3 申诉 ═════════
         print("\n[3 申诉]")
-        t0 = time.time()
+        t0 = mark()
         out, _ = await pturn(qq, A, "/申诉 我错了 求放过")
         msg = await wait_for(
             lambda: asyncio.sleep(
@@ -866,7 +909,7 @@ async def main():
             "永久不理的人私聊「/申诉」→ 转给管理员（他现在什么情况、怎么撤）；他只收到一条「已转给管理员」的系统消息（不是机器人说话）",
             (out, msg),
         )
-        t1 = time.time()
+        t1, na1 = mark(), len(qq.actions)
         out, _ = await pturn(qq, A, "/申诉 再申诉一次")
         out3, _ = await pturn(qq, A, "/申诉 第三次", expect=False, quiet=1.5)
         check(
@@ -882,7 +925,7 @@ async def main():
         )
         await qq.friend_request(A, "求求了 加回来吧")
         await asyncio.sleep(1.5)
-        rej = [a for a in qq.actions if a[0] == "set_friend_add_request" and a[2] >= t1]
+        rej = [a for a in qq.actions[na1:] if a[0] == "set_friend_add_request"]
         check(
             rej and rej[-1][1].get("approve") is False,
             "永久不理的人加好友 → 自动拒绝",
@@ -901,7 +944,7 @@ async def main():
 
         # ═════════ 4 撤销 ═════════
         print("\n[4 管理员撤销 → 恢复]")
-        t_pd = time.time()
+        t_pd = mark()
         out, _ = await pturn(qq, ADMIN, "/法庭 撤销 10001")
         check(any("撤销了 10001" in x for x in out), "/法庭 撤销 <QQ>", out)
         tells = await told_of(A, t_pd, "撤销了法庭的处理")
@@ -930,7 +973,7 @@ async def main():
         # ═════════ 5 管理员立案 → 一审冷却 → 冷却过 → 二审 ═════════
         print("\n[5 管理员立案 → 一审冷却 → 冷却到点 → 冷却过 → 二审删除]")
         await turn(qq, G1, B, "BAD 你个废物")
-        t_b = time.time()
+        t_b = mark()
         out, _ = await pturn(qq, ADMIN, "/法庭 立案 10002 他骂人")
         check(
             any("已立案" in x and "一审" in x for x in out),
@@ -960,11 +1003,16 @@ async def main():
             c,
         )
         await asyncio.sleep(max(0.5, min(wait, 60)))
-        t_end = time.time()
+
+        async def cool_over():  # 墙上时钟会被往回拨（11-27 WSL 里实测每 30 秒左右往回拨约 1.8 秒）：上面按墙上时钟算的等待可能早到 → 再等 AstrBot 自己说他冷却到点了
+            return str(B) not in ((await block()).get("cooling") or {})
+
+        await wait_for(cool_over, 15)
+        t_end = mark()
         out, _ = await turn(qq, G1, B, "又来了 BAD 蠢货")
         check(out and "收到" in out[-1], "冷却到点：恢复正常（照常回他）", out)
         ends = [x for x in user_msgs(B, t_b) if "法庭的暂停到点了" in x[1]]
-        rep = [x for x in qq.sent if x[0] == G1 and x[2] >= t_end]
+        rep = [x for x in qq.sent if x[0] == G1 and x[3] > t_end]
         check(
             len(ends) == 1
             and ends[0][1].startswith(
@@ -972,7 +1020,7 @@ async def main():
             )
             and "提醒：之后要是再越线，法庭可能会直接判永久不理。" in ends[0][1]
             and rep
-            and ends[0][2] <= rep[-1][2],
+            and ends[0][3] <= rep[-1][3],  # 先发的消息号小（不比墙上时钟）
             "冷却到点 → 私聊告诉他恢复了（冷却过、会进二审 → 带一句提醒）；他一来就先发这条、机器人再回他",
             (ends, rep[-1:]),
         )
@@ -1049,7 +1097,7 @@ async def main():
             "/法庭：两个庭的状态",
             out,
         )
-        t1 = time.time()
+        t1 = mark()
         out, _ = await turn(
             qq, G1, B, "/申诉 我真的错了", at_bot=False, expect=False, quiet=2.0
         )
@@ -1085,7 +1133,7 @@ async def main():
         check(c and c.get("state") == "审理中", "法官还没判（审理中）", c)
         await stop(proc)
         write_cfg(private=False, admin_file=False)
-        t_boot = time.time()
+        t_boot = 0  # 重启以后是新的假 QQ：它收到的全是重启以后的
         proc, qq = await start(env, log)
         QQ["q"] = qq
         c = await wait_for(lambda: case_of(D, lambda c: c.get("state") == "结案"), 30)
@@ -1152,6 +1200,45 @@ async def main():
                 if any(n in blk[:6000].replace("\\", "/") for n in SIBLINGS)
             ]
             check(not bad, "一起装的大肥鱼插件也没有报错堆栈", bad[:2])
+        # ── 隐私守护（统一做法一.2 / 五.2；11-27 复查补）：不带 full 的面板接口（state / doctor / spend：默认打码的那一份）、
+        #    本插件打的日志（带 [法庭] / [纠错] 的行）里，搜不到测试用过的号码、名字、群号 ──
+        nums, names = (SELF, A, B, C, D, E, F, ADMIN), ("阿木", "阿杉", "老王", "阿洛", "管理员甲", "小麦")
+        for path in ("state", "doctor", "spend"):
+            code, body = await api_raw(s, hdr, path)
+            try:
+                okj = (json.loads(body) or {}).get("status") == "ok"
+            except ValueError:
+                okj = False
+            hits = privacy_hits(body, nums, names, (G1,))
+            check(code == 200 and okj and not hits, f"隐私守护：面板 {path}（不带 full=1）里搜不到测试号码、名字、群号", (code, hits))
+        mine_lines = [x for x in log_text().splitlines() if "[法庭]" in x or "[纠错]" in x]
+        hits = [(x[-160:], privacy_hits(x, nums, names)) for x in mine_lines if privacy_hits(x, nums, names)]
+        check(mine_lines and not hits, f"隐私守护：日志里本插件打的 {len(mine_lines)} 行搜不到测试号码、名字", hits[:3])
+        # ── e2e 第 1 轮：群里的指令回复（/纠错、/法庭 …）也搜不到号码、名字（管理员自己在指令里打的号原样回显不算；
+        #    AstrBot 自己的「权限不足」那句带的是发指令的人自己的号，是 AstrBot 的设置 no_permission_reply 管的，不算本插件的回复）──
+        bad = []
+        for cmd, outs in CMD_LOG:
+            typed = set(re.findall(r"\d+", cmd))
+            for o in outs:
+                if ASTR_DENY in o:
+                    continue
+                hs = [h for h in privacy_hits(o, nums, names, (G1,)) if h not in typed]
+                if hs:
+                    bad.append((cmd[:30], hs, o[:80]))
+        check(CMD_LOG and not bad, f"隐私守护：群里的 {len(CMD_LOG)} 条指令回复搜不到号码、名字（管理员自己打的号除外）", bad[:3])
+        # ── e2e 第 1 轮：花费账本 —— 法官每调一次都记上次数和 token（假模型每次回 100 / 10），面板花费页看得到；重启过一次，今天的数还在 ──
+        code, body = await api_raw(s, hdr, "spend")
+        try:
+            sp = (json.loads(body) or {}).get("data") or {}
+        except ValueError:
+            sp = {}
+        jr = next((r for r in sp.get("uses") or [] if r.get("use") == "法官"), {})
+        td = jr.get("today") or {}
+        check(
+            code == 200 and int(td.get("calls") or 0) >= 4 and int(td.get("in") or 0) >= 400 and int(td.get("out") or 0) >= 40,
+            f"面板花费页：法官今天 {td.get('calls')} 次、token 输入 {td.get('in')} / 输出 {td.get('out')}（中间重启过一次，数还在）",
+            jr,
+        )
     finally:
         if s is not None:
             await s.close()

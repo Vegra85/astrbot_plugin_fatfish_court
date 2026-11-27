@@ -132,6 +132,15 @@ def told(io, uid):
     return [t for u, t in io.told if u == uid]
 
 
+async def past_cool(st, *uids, limit=8.0):
+    """等 0.0005 小时（1.8 秒）的冷却到点：先睡 2.2 秒（跟以前一样），再按墙上时钟看到他真不在冷却了为止（最多再等 limit 秒）。
+    WSL 的墙上时钟每隔几十秒往回拨约 1.8 秒（asyncio.sleep 走的是 monotonic），光睡 2.2 秒有时还没到点（v0.4.0 批 6；断言一个没动）"""
+    await asyncio.sleep(2.2)
+    end = time.monotonic() + limit
+    while any(st.cooling(u) for u in uids) and time.monotonic() < end:
+        await asyncio.sleep(0.1)
+
+
 def cooled_before(st, ml, uid):
     """他以前被冷却过、三天前到点，那次的通知发到了他手里；昨天又冲机器人骂了一句
     （v0.3.1：二审判删除要 上次通知过他 + 前后一共 3 句 + 分布在 2 天，见 tests/test_court_031.py —— 这里凑齐，下面测的是「告诉他」）"""
@@ -316,7 +325,7 @@ async def main():
     await settle(io)
     st.found(A, True)
     st.found(A, False)
-    await asyncio.sleep(2.2)
+    await past_cool(st, A)
     n = await fl.cool_end_scan()
     n2 = await fl.cool_end_scan()
     m = told(io, A)
@@ -326,14 +335,14 @@ async def main():
     # 没告诉过他在冷却的 → 不说
     st, ml, io, fl, _ = mk(scfg={"cool_hours": 0.0005, "court_daily": 0})
     fl.file(B, "阿乙", "x", G)
-    await asyncio.sleep(2.2)
+    await past_cool(st, B)
     check(await fl.cool_end_scan() == 0 and not told(io, B), "他不知道自己在冷却（没告诉过）→ 到点也不说")
     # 夜里到点：先记着，他先来找就先说
     st, ml, io, fl, _ = mk(scfg={"cool_hours": 0.0005}, cfg={"bridge_night": "0-24"})
     say(ml, A, "骂 BAD", ago=300)
     fl.file(A, "阿木", "骂我", G)
     await settle(io)
-    await asyncio.sleep(2.2)
+    await past_cool(st, A)
     n = await fl.cool_end_scan()
     check(n == 0 and A in fl.due and len(told(io, A)) == 1, "夜里到点 → 先不说、记着")
     ok = await fl.cool_end_now(A)
@@ -398,7 +407,7 @@ async def main():
     say(ml, A, "骂 BAD", ago=300)
     fl.file(A, "阿木", "骂我", G)
     await settle(io)
-    await asyncio.sleep(2.2)
+    await past_cool(st, A)
     ok = await fl.cool_end_now(A)
     ok2 = await fl.cool_end_now(A)
     n = await fl.cool_end_scan()
@@ -408,7 +417,7 @@ async def main():
     check(not await fl.cool_end_now(B) and not told(io, B), "没在冷却的人来了 → 什么都不发")
     st, ml, io, fl, _ = mk(scfg={"cool_hours": 0.0005, "court_daily": 0})
     fl.file(B, "阿乙", "x", G)
-    await asyncio.sleep(2.2)
+    await past_cool(st, B)
     check(not await fl.cool_end_now(B) and not told(io, B), "他不知道自己在冷却（没告诉过）→ 他来了也不说到点")
     # 开机补告诉：判的时候没发出去（比如不是好友）→ 开机以后补一次
     st, ml, io, fl, _ = mk()
