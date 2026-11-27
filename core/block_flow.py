@@ -28,17 +28,56 @@ v0.3.1（11-10 审查 VP1-2 / VP1-5）：
   删除（永久不理 / 删好友）另加门槛：核实过的话前后一共 ≥ delete_min_total 句、分布在 ≥ delete_min_days 天（block_store.delete_lack）；
     不够的只冷却（再审不动 / 二审保留 → 冷却），日志、案子记录、给管理员的那条里写清差在哪
   second 关着：再审也不判删除（配置说明写的「永远不会被判删除」）
+v0.4.0（court-12 隐私）：日志（io.log）一律打码 —— 人写成「名字首字*」(人#编码)、原话 / 原因预览 20 字、5 位以上的数换掉；
+  私聊发给管理员的（io.notify：案子、再审、申诉、开机收尾、开庭到上限）照旧写名字和 QQ 号（管理员要认人）
+v0.4.0（court-C4 / court-23）：日期、钟点（通知里的「到几点恢复」、夜里不打扰、每天上限的「今天」）跟 AstrBot 的时区走（core/clock.py）；
+  法官（io.judge）每天有上限、连着失败会熔断（外壳的花费账本）：到了就抛 SpendStop → judge_block 记成没判成 →
+  一审 / 二审照 fail_release 从轻放过、再审不动 —— 只会更轻
+v0.4.0 批 5（拉黑庭稳健性：court-16 / court-09 / court-C1 / court-C6 / court-10）：
+  每天开庭到上限以后：file(…, cap=…) —— "release" 不立案、不冷却（照常回他；tries 记「因为上限没立案」、当天第一次告诉管理员）/
+    "cool" 只冷却（老行为）；不传 cap（单测直接调 core、老调法）= 老行为「只冷却」
+  file(…, protect=原因)：外壳查到的 QQ 群身份（「是这个群的群主」）—— 跟白名单一样只走一审（最重冷却）、冷却中不收证据、不进二审、
+    不会被删除；不传 = 照旧只看 io.protected（白名单）。卷宗里的「在管理员的白名单里」只看白名单（不把群主写成白名单）
+  「冷却过」过期（store.cooled_days 天）→ 再被立案走一审；冷却到点的通知里那句提醒原样、后面加一句有效期
+  clear_cooled：「清掉」只清「冷却过」（不解除永久不理 / 冷却、不记撤销、不发通知）
+  forget(uid, names, by_name=False)：只按 QQ 号删（不并他的历史名片、【刚才那段】只按第三列 QQ 删）；by_name=True 时 skip 里的保留名不算
+v0.4.0 批 6（申诉 / 通知闭环：court-05 / court-07 / court-06 / court-01 的回执）：
+  appeal 返回多一个 notified（私聊通知到管理员了没有：通知关着 / 没有能私聊的管理员 / 发不出去 = False，why 写「没通知到」）；
+    申诉那一条记 sent；外壳按它换回执（appeal_logged_text / appeal_again_logged_text：「已记下，管理员在面板和 /法庭 申诉 里能看到」，
+    不再说「已经转给管理员了」）；appeal_tip_text / appeal_again_text 原句一字不改
+  self_status：被挡的人发了个空的「/申诉」→ 他现在的情况（冷却到几点 / 永久不理 / 审理中、原因一个词、怎么正确申诉；固定模板，不过模型）
+  group_hint（block.group_hint，默认关）：冷却中、这段冷却的私聊通知试过但没发到他手里的人在群里冲机器人说话 → 外壳在群里 @ 他一条
+    固定的系统消息（不写原因、不写判词；每段冷却一次、每个群每小时最多 GROUP_HINT_MAX 条；不算「通知发到他手里」：删除门槛照旧只认私聊送达）；
+    case_notice 没发出去时记一笔 miss（群里提示只认「试过、没发到」，判完到私聊发出去之间那几秒不抢着在群里说）
+  卡片（block.notify_card，默认开）：只附在「删除（一审 / 二审、再审判删除）」和「申诉转发」的管理员通知后面、文字通知发出去了才附：
+    后台调 io 上可选的 card(uid, name, items, conv)（没有 = 不发）；items = 核实过的原话（带 mid）/ 申诉人最近冲机器人说的 5 条；
+    普通冷却、放过、没判成、撤销了不附。卡片怎么发（按 mid 转原消息 → 被拒用记下的字重建 → 再不行不发）在外壳
+v0.4.0 批 7（court-04 按复核缩过：只做两个管理员指令，面板不做）：
+  preview（/法庭 卷宗、/法庭 试审 的说明）：现在把他交给拉黑庭会怎样（会不会开庭、一审还是二审 —— 「冷却过」过期的算一审）、
+    法官会看到什么（复用 dossier：群号已经是群 A / 群 B）；不调模型
+  dry_run（/法庭 试审 确认）：dossier → judge_block → verify → trial_caps（再看保护、每天的删除上限）→「本来会」放过 / 冷却 / 删除。
+    法官走 io.judge(…, meta["use"] = 试审)：外壳单独记账（不吃法官的名额）。两个都不落盘：不写 block.json（不立案、不占位、不冷却、
+    不记 tries）、不通知、不给模型留话、不算每天开庭次数；真立案会被挡下的（永久不理 / 冷却中 / 审理中 / 管理员 / 认 AI …）不调法官
 io 要有：judge(system, text, timeout, meta) / notify(text) / is_friend(uid) / delete_friend(uid) / wipe(uid) /
         is_ai(uid) / is_admin(uid) / protected(uid) / spawn(coro) / log(text)；v0.2.0 可选 tell(uid, text)（私聊他；没有 = 不告诉他）
+        v0.4.0 可选 masker（fishkit 的 Masker；没有 = 这次运行临时的一个）、show_raw()（排障显示原号；没有 = 关）
+        v0.4.0 批 6 可选 card(uid, name, items, conv)（通知后面的聊天记录卡片；没有 = 不发）—— notify(text) 的签名不变
 """
 
 import asyncio
 import re
 import time
 
-from .block_judge import STAGE1, STAGE2, STAGE_RE, judge_block
+try:  # 插件里：core 是插件包的子包；单测把 core 当顶层包导入（from core import block_flow），相对导入走不通 → 直接导入
+    from .. import fishkit as fk
+except ImportError:
+    import fishkit as fk
+
+from . import clock as ck
+from .block_judge import CLUE_NAMES, STAGE1, STAGE2, STAGE_RE, TAG_OWN, block_input, judge_block, sys_prompt
 from .block_log import where_map
 from .block_store import EV_MAX, day_of, md
+from .spend import USE_DRY
 
 FLOW_DEFAULTS = {
     "enabled": True,
@@ -61,14 +100,43 @@ FLOW_DEFAULTS = {
     "delete_notice_wait": 4.0,  # 真删好友之前发完那条等几秒
     "admin_file": False,  # 管理员能用「/法庭 立案」（默认关：法庭是自动的，管理员只管申诉和撤销）
     "notice_name": "",  # 系统消息里怎么称呼机器人（空 = 「机器人」）
+    # v0.4.0 批 6
+    "notify_card": True,  # 判删除、转申诉的管理员通知后面跟一张聊天记录卡片（他的原消息；只附在本来就要发的通知后面）
+    "group_hint": False,  # 私聊通知发不到的冷却中的人在群里冲机器人说话 → 群里 @ 他提示一次（会让旁人知道他被暂停了：默认关）
 }
 _TEXT_KEYS = ("bridge_night", "notice_name")  # 普通的字（不是 off / shadow / auto）
 MODES = ("off", "shadow", "auto")
 WIPED = "（删数据时抹掉了）"
+# v0.4.0 批 5（court-16）：每天开庭到上限以后怎么办 —— release 不立案（照常回他）/ cool 只冷却（老行为）
+CAP_RELEASE, CAP_COOL = "release", "cool"
+CAP_MODES = (CAP_RELEASE, CAP_COOL)
+CAP_RES = "上限"  # file 的 result：今天开庭到上限、cap=release → 没立案、没冷却
+CAP_TRY = "因为上限没立案"  # tries 里记的（面板看得到）
+# v0.4.0 批 6
+CARD_MAX = 10  # 删除那张卡片里最多几条（核实过的原话）
+APPEAL_CARD = 5  # 申诉那张卡片：他最近冲机器人说的几条
+GROUP_HINT_MAX = 3  # 群里一次性提示：同一个群每小时最多几条
+GROUP_HINT_SEC = 3600
+NOT_SENT = "没通知到管理员：只记下了（管理员在面板和 /法庭 申诉 里看得到）"  # appeal 的 why（notified=False）
 
 
 def _clip(t, n):
     return re.sub(r"\s+", " ", str(t or "")).strip()[:n]
+
+
+def cap_mode(v, default=CAP_COOL):
+    """每天开庭到上限以后（v0.4.0 court-16）：release / cool（中文的「不立案 / 放过 / 照常回他」「只冷却 / 冷却」也认）；
+    没填 / 写错了 → default（core 的默认是老行为「只冷却」：外壳传配置值，默认 release）"""
+    s = str(v or "").strip().lower()
+    if not s:
+        return default
+    if s in CAP_MODES:
+        return s
+    if any(w in s for w in ("不立案", "放过", "照常", "不冷却")):
+        return CAP_RELEASE
+    if "冷却" in s:
+        return CAP_COOL
+    return default
 
 
 def mode(v, default="shadow"):
@@ -116,13 +184,20 @@ def verdict_text(res, until=0, stage="一审", kind="", nm="机器人", friend_d
     return "（系统消息）" + head + "\n" + side + ap
 
 
-def end_text(n=0, warn=False, nm="机器人"):
-    """冷却到点 → 给他的系统消息（n：暂停期间他找过机器人几次；warn：冷却过了、再被立案会进二审）"""
+def end_text(n=0, warn=False, nm="机器人", days=0):
+    """冷却到点 → 给他的系统消息（n：暂停期间他找过机器人几次；warn：冷却过了、再被立案会进二审；
+    days：v0.4.0 court-C1「冷却过」算几天 —— 提醒那句原样，后面另加一句有效期；0 = 永远有效，不加）"""
     s = f"（系统消息）法庭的暂停到点了，{nm}现在恢复正常回你的消息。"
     if n:
         s += f"\n暂停期间你发的消息{nm}没看到，有要说的可以重新发。"
     if warn:
         s += "\n提醒：之后要是再越线，法庭可能会直接判永久不理。"
+        try:
+            d = int(days or 0)
+        except (TypeError, ValueError):
+            d = 0
+        if d > 0:
+            s += f"这条提醒从现在起 {d} 天内有效。"
     return s
 
 
@@ -147,6 +222,54 @@ def appeal_tip_text(days=7):
 def appeal_again_text():
     """之前的申诉已经转过了（同一个案子只转一次 / appeal_days 天里只转一次）→ 给他的系统消息（别让他以为没人理）"""
     return "（系统消息）你之前的申诉已经转给管理员了，等他在后台处理就好（这次不再重复转）。"
+
+
+# ───────── v0.4.0 批 6（申诉 / 通知闭环）给被告的系统消息：固定格式、不过模型 ─────────
+def appeal_logged_text(days=7):
+    """申诉记下了、但私聊没通知到管理员（通知关着 / 没有能私聊的管理员 / 发不出去；court-01）→ 给他的系统消息：
+    不说「已经转给管理员了」（那句不属实），说清楚管理员在哪看得到"""
+    d = f"{float(days):g}" if days else ""
+    return ("（系统消息）你的申诉已记下，管理员在面板和「/法庭 申诉」里能看到；处理之前法庭的决定照旧。"
+            + (f"同一个人 {d} 天内只记一次。" if d else ""))
+
+
+def appeal_again_logged_text():
+    """又申诉、之前那条只记下了（没通知到管理员）→ 给他的系统消息"""
+    return "（系统消息）你之前的申诉已经记下了，管理员在面板和「/法庭 申诉」里能看到（这次不再重复记）。"
+
+
+def self_status_text(g, until=0, kind="", nm="机器人", friend_del=False, used=""):
+    """被挡的人只发了「/申诉」、没写理由（court-07 ①）→ 他现在的情况（不转给管理员、不占名额）：
+    g：blocked 永久不理 / cool 冷却中 / hold 审理中；原因只给一个词（判词的种类；其他 / 无 / 没判成不写）；
+    used：之前的申诉 "sent" 转给管理员了 / "logged" 只记下了 / "" 还能申诉 → 怎么正确申诉；friend_del：好友真删了 → 写在加好友的验证消息里"""
+    ks = KIND_SAY.get(str(kind or "").strip(), "")
+    why = f"（原因：{ks}）" if ks else ""
+    if g == "blocked":
+        head = f"你现在是永久不理{why}：私聊和群里{nm}都不会回你。"
+    elif g == "hold":
+        head = f"你和{nm}的对话暂停中：法庭正在处理，有结果会私聊告诉你。"
+    else:
+        till = md(until, "%m月%d日 %H:%M") if until else ""
+        head = f"你和{nm}的对话暂停中{why}，" + (f"到 {till} 自动恢复。" if till else "到点自动恢复。")
+    if used == "sent":
+        tail = "你之前的申诉已经转给管理员了，等他在后台处理就好（这次不再转）。"
+    elif used == "logged":
+        tail = "你之前的申诉已经记下了，管理员在面板和「/法庭 申诉」里能看到（这次不再记）。"
+    elif friend_del:
+        tail = f"觉得不对：在加{nm}好友的验证消息里写你想说的话，会转给管理员处理。"
+    else:
+        tail = "觉得不对：发「/申诉 你想说的话」（后面要写上你想说的话）才会转给管理员；只发「/申诉」不会转。"
+    return "（系统消息）" + head + "\n" + tail
+
+
+def group_hint_text(until=0, nm="机器人", appeal=True):
+    """私聊通知发不到他手里的冷却中的人在群里冲机器人说话（court-07 ②，block.group_hint）→ 群里 @ 他的一条系统消息：
+    群里的人都看得到 → 不写原因、不写判词，只写暂停到几点、怎么申诉（申诉关着就不提）"""
+    till = md(until) if until else ""
+    s = f"（系统消息）你和{nm}的对话暂停中，" + (f"到 {till} 恢复" if till else "到点自动恢复")
+    if appeal:
+        s += "；觉得不对在群里发「/申诉 你想说的话」，会私下转给管理员"
+    return s + "。"
 
 
 def reason_for_model(r):
@@ -176,6 +299,8 @@ class BlockCourt:
         self._cap_told = {}
         self.due = {}  # v0.2.0 冷却夜里到点、还没告诉他的 {QQ: 那一项}（他先来找机器人 → 先说）
         self._sending = set()  # v0.2.0 正在发的系统消息（同一件事别同时发两次）
+        self._mk0 = None  # v0.4.0 io 没给 masker 时临时的一个（盐只在内存里）
+        self._hint_said = {}  # v0.4.0 批 6：群编码 → 上次说「这个群这一小时提示满了」的时间（日志一小时只说一次）
 
     # ───────── 配置 ─────────
     def set_cfg(self, cfg):
@@ -214,8 +339,9 @@ class BlockCourt:
         return max(self._f("hold_sec"), self._f("judge_timeout_sec") + 60)
 
     def log(self, text):
+        """日志（v0.4.0：兜底再把 5 位以上的数换掉；排障显示原号开着时不换）"""
         try:
-            self.io.log(text)
+            self.io.log(str(text) if self._raw() else fk.scrub_digits(text))
         except Exception:
             pass
 
@@ -227,12 +353,66 @@ class BlockCourt:
             return None
 
     def _who(self, name, uid):
+        """私聊发给管理员的那几条里写的人：名字和原号（管理员要认人）；日志里用 _wl"""
         return f"「{name}」({uid})" if name else f"({uid}，他的数据删了)"
 
+    # ───────── v0.4.0 日志打码（court-12）─────────
+    def _mk(self):
+        m = getattr(self.io, "masker", None)
+        if m is not None:
+            return m
+        if self._mk0 is None:
+            self._mk0 = fk.Masker()
+        return self._mk0
+
+    def _raw(self):
+        """排障显示原号开着吗（外壳给的 show_raw；30 分钟自动当关；没有 / 出错 = 关）"""
+        fn = getattr(self.io, "show_raw", None)
+        try:
+            return bool(fn()) if callable(fn) else False
+        except Exception:
+            return False
+
+    def _ul(self, uid):
+        """日志里的 QQ 号 → 人#编码"""
+        u = str(uid or "")
+        if self._raw():
+            return u or "?"
+        try:
+            return self._mk().uid(u)
+        except Exception:
+            return "人#?"
+
+    def _gl(self, gid):
+        """日志里的群号 → 群#编码（v0.4.0 批 6）"""
+        g = str(gid or "")
+        if self._raw():
+            return f"群 {g or '?'}"
+        try:
+            return self._mk().gid(g)
+        except Exception:
+            return "群#?"
+
+    def _wl(self, name, uid):
+        """日志里的人：「名字首字*」(人#编码)；名字是空的（删过数据）→ (人#编码，他的数据删了)"""
+        n = " ".join(str(name or "").split())
+        u = self._ul(uid)
+        return f"「{fk.mask_name(n)}」({u})" if n else f"({u}，他的数据删了)"
+
+    def _pv(self, text, n=20):
+        """日志里的原话 / 原因预览：截到 n 个字、5 位以上的数换掉"""
+        if self._raw():
+            return " ".join(str(text or "").split())[:n]
+        return fk.clip(text, n)
+
     # ───────── 立案 ─────────
-    def file(self, uid, name="", why="", conv="", by="机器人", now=None):
+    def file(self, uid, name="", why="", conv="", by="机器人", now=None, cap=None, protect=""):
         """立案（模型调工具 / 管理员指令）→ {"result", "why", "case", "until", "stage", "protect"}
-        result：立案 / 只冷却（今天开庭到上限 / 案子没记上）/ 已经在名单里 / 已经在冷却 / 已经在审理 / 管理员 / 机器人 / 关着 / 存档坏了 / 不知道是谁
+        result：立案 / 只冷却（今天开庭到上限 / 案子没记上）/ 上限（今天开庭到上限、cap=release：没立案、没冷却）/
+                已经在名单里 / 已经在冷却 / 已经在审理 / 管理员 / 机器人 / 关着 / 存档坏了 / 不知道是谁
+        cap（v0.4.0 court-16）：今天开庭到上限以后 release 不立案（照常回他）/ cool 只冷却；None（不传）= 老行为「只冷却」
+        protect（v0.4.0 court-C6）：外壳查到的保护原因（「是这个群的群主」）—— 跟白名单一样只走一审、冷却中不收证据、不会被删除；
+                不传 = 照旧只看 io.protected（白名单）
         从查重到立案之间没有 await（同一个人同时被立两次案：第二次看得到第一次的占位，不另开庭）"""
         if not self.on("enabled"):
             return {"result": "关着", "why": "拉黑庭关着"}
@@ -259,23 +439,44 @@ class BlockCourt:
         if self.io.is_admin(uid):
             st.note_try(uid, name, why, "是管理员：不立案、不冷却", now, by)
             self.log(
-                f"{by}想把「{name}」({uid}) 交给拉黑庭（{why}）→ 是管理员：不立案、不冷却"
+                f"{by}想把{self._wl(name, uid)} 交给拉黑庭（{self._pv(why)}）→ 是管理员：不立案、不冷却"
             )
             return {"result": "管理员", "why": "他是管理员：不立案、不冷却"}
         if self.io.is_ai(uid):
             st.note_try(uid, name, why, "认 AI 认出是机器人：不立案", now, by)
             self.log(
-                f"{by}想把「{name}」({uid}) 交给拉黑庭（{why}）→ 认 AI 插件认出他是别人家的机器人：不立案"
+                f"{by}想把{self._wl(name, uid)} 交给拉黑庭（{self._pv(why)}）→ 认 AI 插件认出他是别人家的机器人：不立案"
             )
             return {
                 "result": "机器人",
                 "why": "认 AI 插件认出他是别人家的机器人：不立案",
             }
-        protect = self.io.protected(uid)
-        day, cap = day_of(now), int(st.f("court_daily"))
+        white = self.io.protected(uid)
+        role = "" if white else _clip(protect, 40)  # v0.4.0（court-C6）：外壳查到的群身份（白名单优先）
+        protect = white or role
+        day, cap_n = day_of(now), int(st.f("court_daily"))
         n_today = st.cases_on(day)
+        if n_today >= cap_n and cap_mode(cap, CAP_COOL) == CAP_RELEASE:
+            # v0.4.0（court-16）：今天开庭到上限了 → 不立案、不冷却（照常回他）—— 防有人先把当天的次数刷满、再让法庭不审就冷却别人
+            st.note_try(uid, name, why, f"今天开庭到上限（{cap_n} 个）：{CAP_TRY}（照常回他）", now, by)
+            self.log(
+                f"{by}想把{self._wl(name, uid)} 交给拉黑庭（{self._pv(why)}）→ 今天已经开庭 {n_today} 次（每天最多 {cap_n} 次）：{CAP_TRY}、不冷却"
+            )
+            self._cap_told[day] = self._cap_told.get(day, 0) + 1
+            if self._cap_told[day] == 1 and self.on("notify"):
+                self._spawn(
+                    self.io.notify(
+                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap_n} 次，配置「每天最多开庭几次」）："
+                        f"今天之后再立案不开庭、也不冷却（照常回他；明天恢复；配置「每天开庭到上限以后」）。"
+                        f"这次是{self._who(name, uid)}：{why} → 没立案"
+                    )
+                )
+            return {
+                "result": CAP_RES,
+                "why": f"今天开庭的次数到上限了（每天最多 {cap_n} 次）：不冷却，系统照常回他",
+            }
         if (
-            n_today >= cap
+            n_today >= cap_n
         ):  # 今天开庭的到上限了：只冷却、不开庭（第一次超的时候告诉管理员一次）
             until = st.start_cool(uid, name, why, conv, now=now, by=by)
             if not until:
@@ -284,12 +485,12 @@ class BlockCourt:
                 uid,
                 name,
                 why,
-                f"今天开庭到上限（{cap} 个）：只冷却到 {md(until)}",
+                f"今天开庭到上限（{cap_n} 个）：只冷却到 {md(until)}",
                 now,
                 by,
             )
             self.log(
-                f"「{name}」({uid})（{why}）→ 今天已经开庭 {n_today} 次（每天最多 {cap} 次）：只冷却到 {md(until)}、不开庭"
+                f"{self._wl(name, uid)}（{self._pv(why)}）→ 今天已经开庭 {n_today} 次（每天最多 {cap_n} 次）：只冷却到 {md(until)}、不开庭"
             )
             self._note(
                 uid,
@@ -299,7 +500,7 @@ class BlockCourt:
             if self._cap_told[day] == 1 and self.on("notify"):
                 self._spawn(
                     self.io.notify(
-                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap} 次，配置「每天最多开庭几次」）："
+                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap_n} 次，配置「每天最多开庭几次」）："
                         f"今天之后再立案只冷却、不开庭（明天恢复）。这次是{self._who(name, uid)}：{why} → 冷却到 {md(until)}"
                     )
                 )
@@ -328,21 +529,23 @@ class BlockCourt:
             evok=evok,
             cid=cid,
             by=by,
+            protect=role,
         ):
             until = st.start_cool(uid, name, why, conv, now=now, by=by) or until
             self.log(
-                f"「{name}」({uid})（{why}）→ 案子记不上 → 只冷却到 {md(until)}、不开庭"
+                f"{self._wl(name, uid)}（{self._pv(why)}）→ 案子记不上 → 只冷却到 {md(until)}、不开庭"
             )
             return {"result": "只冷却", "until": until, "why": "案子没记上"}
         st.note_try(
             uid, name, why, f"立案 {cid}（{stage}）：先不回他、等法官判", now, by
         )
         self.log(
-            f"{by}把「{name}」({uid}) 交给拉黑庭（{why}）→ 立案 {cid}（{stage}"
+            f"{by}把{self._wl(name, uid)} 交给拉黑庭（{self._pv(why)}）→ 立案 {cid}（{stage}"
             + (f"；{protect}：只走一审、不会被删除" if protect else "")
             + f"）：先不回他（占位到 {md(until, '%H:%M:%S')}）、后台开庭"
         )
-        info = {"close": bool(protect), "first": self.msglog.first_seen(uid), "by": by}
+        # 卷宗里的「在管理员的白名单里」只看白名单（群主 / 群管理员不写成白名单；他们的保护在 protect 里、照样只走一审）
+        info = {"close": bool(white), "first": self.msglog.first_seen(uid), "by": by}
         if stage == STAGE2:
             info["prev"] = st.cooled_of(uid, now)
         self._spawn(self._trial(cid, conv, uid, name, why, now, until, info))
@@ -441,6 +644,190 @@ class BlockCourt:
         return await asyncio.wait_for(
             judge_block(case, llm, self.store.f("cool_hours"), log=self.log), to + 20
         )
+
+    # ───────── v0.4.0 批 7（court-04）：看卷宗 / 试审 —— 什么都不写 ─────────
+    def preview(self, uid, name="", conv="", protect="", why="", by="管理员", deny="", cap=None, now=None):
+        """「/法庭 卷宗」「/法庭 试审」用：现在把他交给拉黑庭会怎样、法官会看到什么 —— 不调模型、不写 block.json、不通知、不记 tries。
+        conv：按哪个对话拼卷宗（外壳给他最近说话的地方）；protect：外壳按那个群查到的群身份保护（「是这个群的群主」）；
+        deny：外壳那边就不会立案的原因（群主 / 群管理员配置成不立案）；cap：每天开庭到上限以后（跟 file 一样：release / cool）
+        → {"uid", "name", "conv", "now", "stage", "stage_why": 为什么是这一审（冷却过但过期了 / 有保护 / 二审关着）,
+           "block": 真立案会被挡下的原因（"" = 会开庭）, "cap": 今天开庭到上限了会怎样（"" = 没到）,
+           "admin", "ai", "white": 白名单的原因, "protect": 群身份保护, "cooled": 冷却过那一项 / None, "expired": 冷却过、过期了,
+           "case": 卷宗（dossier + stage）, "text": 给法官的卷宗文字, "table": 编号表, "where": 卷宗里这个对话叫什么（群 A / 私聊）,
+           "days", "n_own" 他冲机器人说了几句, "n_other" 别的几句, "n_bot" 机器人回他几句, "n_clue" 线索几条, "kinds" 线索的种类,
+           "prev" 以前的案子, "recent" 最近 3 句冲机器人说的 [{t, where, text}]（原话：外壳截短、打码）,
+           "n_lines" 卷宗里编了号的几句, "n_bot_in" 卷宗里穿插的机器人的话几句, "chars" 卷宗约几个字, "sys_chars" 加上判断规则约几个字}"""
+        now = float(now if now is not None else self.clock())
+        uid = re.sub(r"\D", "", str(uid or ""))
+        st = self.store
+        why = _clip(why, 40) or "管理员立案"
+        admin = bool(uid) and bool(self.io.is_admin(uid))
+        ai = bool(uid) and bool(self.io.is_ai(uid))
+        white = (self.io.protected(uid) or "") if uid else ""
+        role = "" if white else _clip(protect, 40)
+        prot = white or role
+        until = st.cooling(uid, now) if uid else 0
+        block = ""
+        if not uid:
+            block = "不知道是谁"
+        elif not self.on("enabled"):
+            block = "拉黑庭关着"
+        elif st.broken:
+            block = f"拉黑庭的存档{st.broken}：真立案也不会开庭"
+        elif st.is_blocked_forever(uid):
+            block = "他已经是永久不理的人了：真立案不另开庭"
+        elif st.open_case_of(uid, now):
+            block = "他的案子还在审：真立案不另开庭"
+        elif until:
+            block = f"他正在冷却（到 {md(until)}）：真立案不另开庭"
+        elif admin:
+            block = "他是 AstrBot 管理员：真立案不立案、不冷却"
+        elif ai:
+            block = "认 AI 插件认出他是别人家的机器人：真立案不立案"
+        elif deny:
+            block = _clip(deny, 60)
+        cap_txt = ""
+        n_today, cap_n = st.cases_on(day_of(now)), int(st.f("court_daily"))
+        if n_today >= cap_n:
+            cap_txt = f"今天已经开庭 {n_today} 次（每天最多 {cap_n} 次）：现在真立案" + (
+                "不开庭、也不冷却（照常回他）" if cap_mode(cap, CAP_COOL) == CAP_RELEASE else "不开庭、只冷却"
+            )
+        cooled = st.cooled_of(uid, now) if uid else None
+        ce = st.d["cooled"].get(uid) if uid else None
+        expired = isinstance(ce, dict) and st.cooled_expired(ce, now)
+        if self.on("second") and not prot and cooled:
+            stage, stage_why = STAGE2, f"他冷却过 {int(cooled.get('n') or 1)} 次、最近一次 {md(cooled.get('last'))} 到点：再被立案直接二审（只判 删除 / 保留）"
+        else:
+            stage = STAGE1
+            if cooled and prot:
+                stage_why = f"他冷却过，但{prot}：只走一审"
+            elif cooled:
+                stage_why = "他冷却过，但二审关着：从一审开始"
+            elif expired:
+                stage_why = f"他冷却过，但已经过期（超过 {st.cooled_days()} 天）：从一审开始"
+            else:
+                stage_why = "没冷却过（或者撤销过）：一审只判 放过 / 冷却"
+        info = {"close": bool(white), "first": self.msglog.first_seen(uid), "by": by}
+        if stage == STAGE2:
+            info["prev"] = cooled
+        case = self.dossier("", uid, name, conv, why, info, now=now)
+        case["stage"] = stage
+        text, table = block_input(case)
+        msgs = [m for m in case.get("msgs") or [] if isinstance(m, dict)]
+        own = sorted([m for m in msgs if m.get("tag") == TAG_OWN], key=lambda m: float(m.get("t") or 0))
+        kinds = []
+        for c in case.get("clues") or []:
+            for k in c.get("kinds") or []:
+                nm = CLUE_NAMES.get(k, k)
+                if nm not in kinds:
+                    kinds.append(nm)
+        return {
+            "uid": uid,
+            "name": name,
+            "conv": conv,
+            "now": now,
+            "stage": stage,
+            "stage_why": stage_why,
+            "block": block,
+            "cap": cap_txt,
+            "admin": admin,
+            "ai": ai,
+            "white": white,
+            "protect": role,
+            "cooled": cooled,
+            "expired": expired,
+            "case": case,
+            "text": text,
+            "table": table,
+            "where": (case.get("where") or "") if conv else "",
+            "days": int(case.get("days") or 0),
+            "n_own": len(own),
+            "n_other": len(msgs) - len(own),
+            "n_bot": len(case.get("bot") or []),
+            "n_clue": len(case.get("clues") or []),
+            "kinds": kinds,
+            "prev": list(case.get("prev") or []),
+            "recent": [{"t": m.get("t"), "where": m.get("where") or "", "text": m.get("text") or ""} for m in own[-3:]],
+            "n_lines": len(table),
+            "n_bot_in": sum(1 for x in text.splitlines() if x.startswith("    机器人 ")),
+            "chars": len(text),
+            "sys_chars": len(text) + len(sys_prompt(stage, st.f("cool_hours"))),
+        }
+
+    async def dry_run(self, uid, name="", conv="", protect="", why="", by="管理员", deny="", cap=None, now=None):
+        """试审（court-04）：拿他现在的卷宗真调一次法官（io.judge，meta["use"] = 试审：外壳单独记账、不吃法官的名额），
+        照真庭审那样核对引用、封顶、再看保护和每天的删除上限 → 算出「本来会」怎样。什么都不执行：
+        不写 block.json（不立案、不占位、不冷却、不记 tries）、不通知、不给模型留话、不算每天开庭次数。
+        真立案会被挡下的（preview 的 block）→ 不调法官
+        → preview 的那些 + {"tried": 调了法官没有, "skip": 没调的原因, "spend": 试审的名额用完 / 熔断（法官没调，这次不算数）,
+           "ok": 法官判成了没有, "fail": 没判成的原因, "verdict", "kind", "reason", "cites", "n_ok": 代码核实了几句,
+           "result": 本来会 放过 / 冷却 / 删除, "why": 压轻 / 没判成的原因, "model", "ms"}"""
+        pv = self.preview(uid, name, conv, protect, why, by, deny, cap, now)
+        out = dict(pv, tried=False, skip="", spend="", ok=False, fail="", verdict="", kind="", reason="", cites=[],
+                   n_ok=0, result="", why="", model="", ms=0)
+        if pv["block"]:
+            out["skip"] = pv["block"]
+            return out
+        st, uid, stage, now = self.store, pv["uid"], pv["stage"], pv["now"]
+        meta = {"use": USE_DRY, "dry": True}
+        to = max(5.0, self._f("judge_timeout_sec"))
+
+        async def llm(system, text):
+            return await self.io.judge(system, text, to, meta)
+
+        v, fail = None, ""
+        try:
+            v = await asyncio.wait_for(
+                judge_block(pv["case"], llm, st.f("cool_hours"), log=lambda m: self.log(f"试审 {m}")), to + 20
+            )
+            if not v.get("ok"):
+                fail = v.get("why") or "法官没判成"
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            fail = "法官超时"
+        except Exception as e:
+            fail = f"法官出错（{type(e).__name__}）"
+        out.update(model=str(meta.get("model") or ""), ms=int(meta.get("ms") or (v or {}).get("ms") or 0))
+        who = self._wl(name, uid) if " ".join(str(name or "").split()) else f"({self._ul(uid)})"
+        if meta.get("spend"):  # 试审今天的名额用完了 / 熔断中：法官没调（不算数，也不说「本来会」）
+            out["spend"] = str(meta["spend"])
+            self.log(f"试审 {who}（{stage}）：{self._pv(out['spend'], 40)} → 这次没调法官")
+            return out
+        out["tried"] = True
+        if fail:
+            res = "放过" if self.on("fail_release") else "冷却"
+            out.update(fail=fail, result=res,
+                       why=f"法官没判成（{fail}）→ " + ("从轻放过" if res == "放过" else "只冷却、不升级"))
+            self.log(f"试审 {who}（{stage}）：法官没判成（{self._pv(fail, 40)}）→ 本来会{res}（什么都没执行）")
+            return out
+        ok = st.verify(v.get("cites"), v.get("table") or {}, uid, now)
+        pv2 = (st.cooled_of(uid, now) or {}) if stage == STAGE2 else {}
+        pc = st.case(str(pv2.get("case") or "")) or {}
+        pq = [q for q in pc.get("quotes") or [] if isinstance(q, dict)]
+        cp = st.trial_caps(
+            stage, v.get("verdict"), ok, prior=len(pq), prior_ts=[q.get("t") for q in pq],
+            told=bool(pv2.get("told") or st.case_told_at(pv2.get("case"))),
+        )
+        ok = cp.get("ok", ok)
+        res, rwhy = cp["result"], cp["why"]
+        if res == "删除":  # 跟真庭审一样：删除之前再看一眼保护（管理员 / 白名单）、今天删了几个
+            pw = self._keep_safe(uid)
+            if pw:
+                res, rwhy = ("冷却" if len(ok) >= int(st.f("cool_min")) else "放过"), pw
+        if res == "删除":
+            dn, daily = st.deleted_today(now), max(0, int(st.f("delete_daily")))
+            if dn >= daily:
+                res, rwhy = "冷却", f"今天已经删除了 {dn} 个（每天最多 {daily} 个）：只冷却"
+        out.update(
+            ok=True, verdict=v.get("verdict") or "", kind=v.get("kind") or "", reason=v.get("reason") or "",
+            cites=list(v.get("cites") or []), n_ok=int(cp.get("n") or 0), result=res, why=rwhy,
+        )
+        self.log(  # 法官的理由不进日志（里面可能有他的名片、原话）：理由只私聊回给发指令的管理员
+            f"试审 {who}（{stage}）：法官判 {out['verdict']}（{out['kind']}）引用 {out['cites']}"
+            f" 核实 {out['n_ok']} 句 → 本来会{res}" + (f"（{self._pv(rwhy, 40)}）" if rwhy else "") + "（什么都没执行）"
+        )
+        return out
 
     # ───────── 一审 / 二审 ─────────
     async def _trial(self, cid, conv, uid, name, why, t0, until, info):
@@ -655,9 +1042,9 @@ class BlockCourt:
         else:
             st.close_case(cid, **fields)
         self.log(
-            f"案子 {cid}（{stage}）{self._who(name, uid)}："
+            f"案子 {cid}（{stage}）{self._wl(name, uid)}："
             + (
-                f"法官判 {vd}（{(v or {}).get('kind')}：{reason}）引用 {(v or {}).get('cites')} 核实 {cp.get('n', 0)} 句 → "
+                f"法官判 {vd}（{(v or {}).get('kind')}：{self._pv(reason)}）引用 {(v or {}).get('cites')} 核实 {cp.get('n', 0)} 句 → "
                 if vd
                 else ""
             )
@@ -811,7 +1198,7 @@ class BlockCourt:
             res = "删了" if fs is False else ("没删" if fs is True else "不确定")
         st.pending_end(uid, day, res, err)
         self.log(
-            f"删好友{self._who(name, uid)}：{res}"
+            f"删好友{self._wl(name, uid)}：{res}"
             + (f"（{err}；查了好友列表）" if err else "")
         )
         return res, err
@@ -903,6 +1290,9 @@ class BlockCourt:
             f"【法庭·拉黑庭 {cid}·{stage}】{self._who(name, uid)}",
             f"{by} {md(t0)} 写的原因：{why}（先不回他、等法官判）",
         ]
+        pr = str((self.store.case(cid) or {}).get("protect") or "")
+        if pr:  # v0.4.0（court-C6）：QQ 给的群身份（「他是这个群的群主」）
+            lines.append(f"他{pr}：只走一审（最重冷却）、冷却中不收证据、不会被删除")
         if v:
             lines.append(self._judge_line(v, meta, cp, wiped))
         lines.append(
@@ -926,7 +1316,9 @@ class BlockCourt:
             )
         if res != "撤销了":
             lines.append(self.UNDO.format(uid=uid))
-        await self.io.notify("\n".join(lines))
+        sent = await self.io.notify("\n".join(lines))
+        if res == "删除" and sent and not wiped:  # v0.4.0 批 6（court-06）：判删除 → 通知后面跟一张卡片（核实过的原话）
+            self._card(uid, name, ok, conv)
 
     # ───────── 冷却中：收证据 → 去抖 → 再审 ─────────
     def evidence(self, uid, item, now=None):
@@ -945,7 +1337,7 @@ class BlockCourt:
             return False
         pre = bool((((st.case(c["id"]) or {}).get("ev") or [{}])[-1]).get("pre"))
         self.log(
-            f"「{c.get('name') or uid}」在{'审理' if c.get('state') == '审理中' else '冷却'}中冲机器人说的话 → 只当证据收进案子 {c['id']}"
+            f"{self._wl(c.get('name') or '', uid)}在{'审理' if c.get('state') == '审理中' else '冷却'}中冲机器人说的话 → 只当证据收进案子 {c['id']}"
             f"（{item.get('tag')}；机器人看不到、不回"
             + ("；通知还没发到他手里：只当背景、不能引用、不为它再审" if pre else "")
             + "）"
@@ -1158,9 +1550,9 @@ class BlockCourt:
             }
         st.retrial_end(cid, rec, **fields)
         self.log(
-            f"案子 {cid} 再审第 {k} 次{self._who(name, uid)}："
+            f"案子 {cid} 再审第 {k} 次{self._wl(name, uid)}："
             + (
-                f"法官判 {vd}（{rec['kind']}：{rec['reason']}）引用 {rec['cites']} 核实 {cp.get('n', 0)} 句 → "
+                f"法官判 {vd}（{rec['kind']}：{self._pv(rec['reason'])}）引用 {rec['cites']} 核实 {cp.get('n', 0)} 句 → "
                 if vd
                 else ""
             )
@@ -1235,7 +1627,41 @@ class BlockCourt:
             )
         if res != "撤销了":
             lines.append(self.UNDO.format(uid=uid))
-        await self.io.notify("\n".join(lines))
+        sent = await self.io.notify("\n".join(lines))
+        if res == "删除" and sent and not wiped:  # v0.4.0 批 6（court-06）：再审判删除 → 通知后面跟一张卡片（冷却期间核实过的原话）
+            self._card(uid, name, ok, c.get("conv") or "")
+
+    # ───────── v0.4.0 批 6（court-06）通知后面的聊天记录卡片 ─────────
+    @staticmethod
+    def _card_items(ms, n=CARD_MAX):
+        """卡片里的那几条（按时间；他的原话）→ [{mid, t, text}]（mid 没有 = ""：外壳用记下的字重建）"""
+        out = []
+        rows = sorted([m for m in ms or [] if isinstance(m, dict)], key=lambda m: float(m.get("t") or 0))
+        for m in rows[-max(1, int(n)):]:
+            mid = m.get("mid")
+            mid = "" if mid in (None, "", 0, "0") else str(mid)
+            txt = _clip(m.get("text"), 200)
+            if mid or txt:
+                out.append({"mid": mid, "t": m.get("t"), "text": txt})
+        return out
+
+    def _card(self, uid, name, ms, conv="", n=CARD_MAX):
+        """给管理员的私聊通知后面跟一张合并转发卡片（他的原消息）→ 起了没有。
+        只在外壳给了 io.card、开着 notify_card 时；后台发（不耽误告诉他结果、不耽误门口）；卡片的内容不进日志"""
+        fn = getattr(self.io, "card", None)
+        if not callable(fn) or not self.on("notify_card"):
+            return False
+        items = self._card_items(ms, n)
+        if not items:
+            return False
+        try:
+            r = fn(str(uid), str(name or ""), items, str(conv or ""))
+        except Exception as e:
+            self.log(f"聊天记录卡片没发成（{type(e).__name__}）")
+            return False
+        if asyncio.iscoroutine(r):
+            return self._spawn(r) is not None
+        return bool(r)
 
     # ───────── 重启收尾 ─────────
     def boot_now(self):
@@ -1379,7 +1805,7 @@ class BlockCourt:
         e = self.store.unblock(uid, by)
         if e is not None:
             self.log(
-                f"{by}撤销了 {uid} 的{e.get('what')}（解除冷却 / 永久不理、清掉冷却过，之前的不再算）"
+                f"{by}撤销了 {self._ul(uid)} 的{e.get('what')}（解除冷却 / 永久不理、清掉冷却过，之前的不再算）"
             )
             self.store.take_notes(
                 uid
@@ -1389,6 +1815,54 @@ class BlockCourt:
             )
             self._spawn(self._pardon_notice(uid, e))  # v0.2.0：告诉他撤销了
         return e
+
+    def clear_cooled(self, uid, by="管理员"):
+        """清掉「冷却过」（v0.4.0 court-09；/法庭 清掉、面板「冷却过 → 清掉」）：以后再被立案从一审开始 →
+        (清掉的那一项, "") / (None, 为什么没清)。不是撤销：不解除永久不理 / 冷却、不记撤销时间（之前的线索、案子照旧算）、
+        不动案子和证据、不给模型留话、不私聊告诉他"""
+        uid = re.sub(r"\D", "", str(uid or ""))
+        e, why = self.store.clear_cooled(uid, by)
+        if e is not None:
+            self.log(f"{by}清掉了 {self._ul(uid)} 的「冷却过」（以后再被立案从一审开始；不是撤销，不通知他）")
+        return e, why
+
+    def unblock_preview(self, uid, now=None):
+        """v0.4.0 批 9（面板「撤销」先预览，统一做法一.4）：现在撤销会动哪些、会不会私聊告诉他 —— 只读（不写 block.json、不通知、不记 tries）。
+        会不会告诉他跟 _pardon_notice 一样判：衔接 / 告诉他开着、不是管理员 / 认 AI 认出的机器人、在冷却 / 永久不理、这段冷却或判决告诉过他
+        → {"what": 永久不理 / 冷却 / 审理中 / 冷却过 / ""（不在名单上）, "tell": 会私聊告诉他吗, "why_not": 不告诉的原因,
+           "case": 案号, "cooled": 也有「冷却过」吗（一起清掉）, "live_case": 还开着的案子（审理中 / 冷却中：结案、收的证据作废）}"""
+        uid = re.sub(r"\D", "", str(uid or ""))
+        now = float(now if now is not None else self.clock())
+        st = self.store
+        out = {"what": "", "tell": False, "why_not": "", "case": "", "cooled": False, "live_case": ""}
+        if not uid:
+            return out
+        g = st.gate(uid, now)
+        e = {}
+        if g == "blocked":
+            e, what = st.blocked_list().get(uid) or {}, "永久不理"
+        elif g in ("hold", "cool"):
+            e, what = st.cool_list(now).get(uid) or {}, ("审理中" if g == "hold" else "冷却")
+        else:
+            what = ""
+        cooled = isinstance(st.d["cooled"].get(uid), dict)
+        if not what and cooled:
+            what = "冷却过"
+        if not what:
+            return out
+        live = next((c for c in st.cases(uid=uid) if c.get("state") in ("审理中", "冷却中")), None)
+        out.update(what=what, case=str(e.get("case") or ""), cooled=cooled, live_case=str((live or {}).get("id") or ""))
+        if not (self.on("bridge") and self.on("tell_user")):
+            out["why_not"] = "配置里「告诉他」关着"
+        elif self._no_tell(uid):
+            out["why_not"] = "他是管理员 / 认 AI 认出的机器人"
+        elif what not in ("冷却", "永久不理"):
+            out["why_not"] = "案子还在审、还没告诉过他" if what == "审理中" else "只剩「冷却过」"
+        elif not self._told_cool(uid, e):
+            out["why_not"] = "这次的冷却 / 判决没告诉过他"
+        else:
+            out["tell"] = True
+        return out
 
     # ───────── v0.2.0 告诉他（系统消息；不是机器人说话、不过模型、不进对话记录）─────────
     def _nm(self):
@@ -1431,6 +1905,8 @@ class BlockCourt:
                 self.store.mark_told(key)
                 if res == "冷却":  # （11-10 v0.3.1 审查 VP1-2）记下通知发到他手里的时间：这之后他还继续说的才能当加重的依据
                     self.store.mark_case_told(cid, self.clock())
+            elif callable(getattr(self.io, "tell", None)):  # v0.4.0 批 6：试过、没发到他手里（群里那条一次性提示只认这个）
+                self.store.mark_told(f"miss:{key}")
         finally:
             self._sending.discard(key)
         self.log(f"案子 {cid}（{stage}）的结果私聊告诉他了：{res}" if ok else f"案子 {cid}（{stage}）的结果没发出去（可能不是好友；他下次私聊机器人时再补）")
@@ -1475,11 +1951,12 @@ class BlockCourt:
         return await self._say(uid, verdict_text(res, until, "", "", self._nm()))
 
     def _night(self, now):
+        """夜里不打扰（bridge_night「0-8」）：钟点按 AstrBot 配的时区算（v0.4.0 court-C4；外壳没设 = 本机时间）"""
         m = re.match(r"\s*(\d{1,2})\s*[-~～到至]\s*(\d{1,2})\s*$", str(self.cfg.get("bridge_night") or ""))
         if not m:
             return False
         a, b = int(m.group(1)) % 24, min(24, int(m.group(2)))  # 「0-24」= 整天
-        h = time.localtime(now).tm_hour
+        h = ck.hour(now)
         return (a <= h < b) if a <= b else (h >= a or h < b)
 
     def _told_cool(self, uid, e):
@@ -1518,8 +1995,8 @@ class BlockCourt:
         f = e.get("found") if isinstance(e.get("found"), dict) else {}
         n = int(f.get("p") or 0) + int(f.get("g") or 0)
         warn = self.on("second") and bool(st.cooled_of(uid)) and not self.io.protected(uid)
-        ok = await self._say(uid, end_text(n, warn, self._nm()))
-        self.log(f"{uid} 的冷却到点了 → 私聊告诉他恢复了" + ("" if ok else "（没发出去：可能不是好友）"))
+        ok = await self._say(uid, end_text(n, warn, self._nm(), st.cooled_days()))
+        self.log(f"{self._ul(uid)} 的冷却到点了 → 私聊告诉他恢复了" + ("" if ok else "（没发出去：可能不是好友）"))
         return ok
 
     async def cool_end_now(self, uid, now=None):
@@ -1577,7 +2054,7 @@ class BlockCourt:
         f = e.get("found") if isinstance(e.get("found"), dict) else {}
         n = int(f.get("p") or 0) + int(f.get("g") or 0)
         ok = await self._say(uid, pardon_text(what, appealed, bool(cid), n, self._nm()))
-        self.log(f"{uid} 的{what}撤销了 → 私聊告诉他" + ("" if ok else "（没发出去：可能不是好友）"))
+        self.log(f"{self._ul(uid)} 的{what}撤销了 → 私聊告诉他" + ("" if ok else "（没发出去：可能不是好友）"))
         return ok
 
     def state_line(self, uid, now=None):
@@ -1610,9 +2087,33 @@ class BlockCourt:
             )
         return "", ""
 
+    def _appeal_sent(self, uid):
+        """他之前那条申诉私聊通知到管理员了没有（老记录没记 = 当通知到了，回执照旧）"""
+        a = self.store.last_appeal(uid) or {}
+        return bool(a.get("sent", 1))
+
+    def _recent_own(self, uid, cid="", now=None, n=APPEAL_CARD):
+        """申诉那张卡片：他最近冲机器人说的 n 条（拉黑庭记的 [本人→机器人] + 这个案子冷却期间收的证据；同一条只算一次）"""
+        st = self.store
+        rows, seen = [], set()
+        ev = (st.case(str(cid)) or {}).get("ev") if cid else None
+        for m in list(self.msglog.msgs_for(uid, now=now)) + [x for x in ev or [] if isinstance(x, dict)]:
+            if not isinstance(m, dict) or m.get("tag") != TAG_OWN:
+                continue
+            k = str(m.get("mid") or "") or f"{m.get('t')}|{m.get('text')}"
+            if k in seen:
+                continue
+            seen.add(k)
+            rows.append(m)
+        rows.sort(key=lambda m: float(m.get("t") or 0))
+        return rows[-max(1, int(n)):]
+
     async def appeal(self, uid, name, text, src="指令", now=None):
-        """被冷却 / 永久不理的人申诉 → 私聊转给管理员（带案子情况）→ {"ok", "why"}
-        法庭不审申诉；同一个案子只转一次、同一个人 appeal_days 天里最多转一次；申诉的这句不当证据（不进再审）"""
+        """被冷却 / 永久不理的人申诉 → 私聊转给管理员（带案子情况）→ {"ok", "why", "notified"}
+        法庭不审申诉；同一个案子只转一次、同一个人 appeal_days 天里最多转一次；申诉的这句不当证据（不进再审）。
+        v0.4.0 批 6（court-01）：notified = 私聊真的通知到管理员了（通知关着 / 没有能私聊的管理员 / 发不出去 → False，why 写没通知到；
+          申诉照样记下、占名额 —— 管理员在面板和 /法庭 申诉 里看得到）；又申诉（again）的 notified = 之前那条通知到了没有。
+          通知到了 → 后面跟一张卡片（他最近冲机器人说的 5 条；court-06）"""
         if not self.on("enabled") or not self.on("appeal"):
             return {"ok": False, "why": "申诉关着"}
         uid = str(uid or "")
@@ -1622,35 +2123,163 @@ class BlockCourt:
             return {"ok": False, "why": "他现在没被冷却、也不是永久不理的人"}
         okk, why = st.appeal_check(uid, cid, now)
         if not okk:
-            self.log(f"{self._who(name, uid)}申诉：{why} → 这次不转")
-            return {"ok": False, "why": why, "again": True}
+            self.log(f"{self._wl(name, uid)}申诉：{why} → 这次不转")
+            return {"ok": False, "why": why, "again": True, "notified": self._appeal_sent(uid)}
         text = _clip(text, 200)
         st.add_appeal(uid, cid, text, src, now, name=name, state=line[:60])
         self.log(
-            f"{self._who(name, uid)}申诉（{src}）→ 转给管理员：「{_clip(text, 40)}」"
+            f"{self._wl(name, uid)}申诉（{src}）→ 转给管理员：「{self._pv(text)}」"
         )
+        sent = False
         if self.on("notify"):
-            await self.io.notify(
-                "\n".join(
-                    [
-                        f"【法庭·申诉】{self._who(name, uid)}（{src}）：「{text or '（没写理由）'}」",
-                        f"他现在：{line}",
-                        f"要撤：/法庭 撤销 {uid}（或者面板「拉黑庭」）。法庭不审申诉；他收不到机器人的回话"
-                        + (
-                            "（只收到一条「已转给管理员」的系统消息）"
-                            if self.on("appeal_tip")
-                            else ""
-                        ),
-                    ]
+            try:
+                sent = bool(
+                    await self.io.notify(
+                        "\n".join(
+                            [
+                                f"【法庭·申诉】{self._who(name, uid)}（{src}）：「{text or '（没写理由）'}」",
+                                f"他现在：{line}",
+                                f"要撤：/法庭 撤销 {uid}（或者面板「拉黑庭」）。法庭不审申诉；他收不到机器人的回话"
+                                + (
+                                    "（只收到一条「已转给管理员」的系统消息）"
+                                    if self.on("appeal_tip")
+                                    else ""
+                                ),
+                            ]
+                        )
+                    )
                 )
+            except Exception as e:
+                self.log(f"申诉转给管理员没发成（{type(e).__name__}）")
+                sent = False
+        st.set_appeal_sent(uid, sent)
+        if not sent:
+            self.log(
+                f"{self._wl(name, uid)}的申诉没通知到管理员（"
+                + ("「每个案子私聊告诉管理员」关着" if not self.on("notify") else "没有能私聊的管理员，或者发不出去")
+                + "）：只记下了，管理员在面板和 /法庭 申诉 里能看到；回执不说「已经转给管理员了」"
             )
-        return {"ok": True, "why": ""}
+            return {"ok": True, "why": NOT_SENT, "notified": False}
+        conv = self.msglog.last_conv(uid) or str((st.case(cid) or {}).get("conv") or "")
+        self._card(uid, name, self._recent_own(uid, cid, now), conv, APPEAL_CARD)
+        return {"ok": True, "why": "", "notified": True}
 
-    def forget(self, uid, names=()):
-        """删数据（拉黑庭这一半）：名单 / 冷却那一项留着（名字、原因、原话抹掉）、记的聊天删掉 → 动了几条"""
+    # ───────── v0.4.0 批 6（court-07）空的「/申诉」/ 群里一次性提示 ─────────
+    @staticmethod
+    def _del_kind(c):
+        """案子最后判删除 / 冷却的那个判词种类（再审判删除的看那次再审的）"""
+        for r in reversed([x for x in c.get("retrials") or [] if isinstance(x, dict)]):
+            if r.get("result") == "删除":
+                return str(r.get("kind") or "")
+        return str(c.get("kind") or "")
+
+    @staticmethod
+    def _friend_gone(c):
+        return c.get("friend") == "删了" or any(
+            isinstance(r, dict) and r.get("friend") == "删了" for r in c.get("retrials") or []
+        )
+
+    def self_status(self, uid, now=None):
+        """被挡的人发了个空的「/申诉」→ 给他的系统消息（他现在的情况、怎么正确申诉；不转、不占名额）；没被挡 → \"\""""
+        st = self.store
+        uid = str(uid or "")
+        now = float(now if now is not None else self.clock())
+        g = st.gate(uid, now)
+        if not g:
+            return ""
+        if g == "blocked":
+            e, until = st.blocked_list().get(uid) or {}, 0.0
+        else:
+            e = st.cool_list(now).get(uid) or {}
+            until = float(e.get("until") or 0)
+        cid = str(e.get("case") or "")
+        c = (st.case(cid) or {}) if cid else {}
+        kind = "" if (g == "hold" or c.get("wiped") or c.get("result") == "没判成") else self._del_kind(c)
+        okk, _ = st.appeal_check(uid, cid, now)
+        used = "" if okk else ("sent" if self._appeal_sent(uid) else "logged")
+        return self_status_text(g, until, kind, self._nm(), friend_del=self._friend_gone(c), used=used)
+
+    def _hint_key(self, uid, e):
+        cid = str(e.get("case") or "")
+        return f"ghint:{cid}" if cid else f"ghint:{uid}:{int(float(e.get('t') or 0))}"
+
+    def _notice_missed(self, uid, e):
+        """这段冷却的私聊通知没发到他手里吗：有案子 → 判决那条试过、没发出去（正在发的、还没轮到发的都不算）；
+        没案子的冷却（只冷却）→ 没私聊告诉过他"""
+        if self._told_cool(uid, e):
+            return False
+        cid = str(e.get("case") or "")
+        if not cid:
+            return True
+        rs = ("冷却", "没判成")
+        if any(f"case:{cid}:{r}" in self._sending for r in rs):
+            return False
+        return any(self.store.was_told(f"miss:case:{cid}:{r}") for r in rs)
+
+    async def group_hint(self, uid, gid, send, now=None):
+        """冷却中的人在群里冲机器人说话（外壳判的）、这段冷却的私聊通知没发到他手里 → 调 send(文字) 在这个群里 @ 他一次 → 发了没有。
+        默认关（group_hint）；不写原因、不写判词；每段冷却只试一次（发不出去也不再试）；同一个群每小时最多 GROUP_HINT_MAX 条（重启不丢）；
+        不算「通知发到他手里」：不记 told、不记通知时间 → 他之后说的照旧只当背景，删除门槛照旧判「通知没发到」（只往轻里压）"""
+        uid, gid = str(uid or ""), str(gid or "")
+        if not (uid and gid and self.on("enabled") and self.on("group_hint")) or self._no_tell(uid):
+            return False
+        st = self.store
+        now = float(now if now is not None else self.clock())
+        if st.gate(uid, now) != "cool":
+            return False
+        e = st.cool_list(now).get(uid) or {}
+        if not e or not self._notice_missed(uid, e):
+            return False
+        key = self._hint_key(uid, e)
+        if st.was_told(key) or key in self._sending:
+            return False
+        try:
+            gk = f"ghg:{self._mk().key('g', gid)}:"
+            uk = self._mk().key("u", uid)
+        except Exception:
+            return False
+        if st.told_count(gk, now - GROUP_HINT_SEC) >= GROUP_HINT_MAX:
+            if now - self._hint_said.get(gk, 0) > GROUP_HINT_SEC:
+                self._hint_said[gk] = now
+                self.log(f"{self._gl(gid)} 这一小时已经在群里提示过 {GROUP_HINT_MAX} 次（每个群每小时最多 {GROUP_HINT_MAX} 条）：这次不提示")
+            return False
+        self._sending.add(key)
+        err = ""
+        try:
+            ok = bool(await send(group_hint_text(float(e.get("until") or 0), self._nm(), self.on("appeal"))))
+        except Exception as ex:
+            ok, err = False, type(ex).__name__
+        finally:
+            self._sending.discard(key)
+        st.mark_told(key, now)  # 每段冷却只试一次（发不出去也不再试：群里不刷屏）
+        if ok:
+            st.mark_told(f"{gk}{uk}:{int(now)}", now)
+        self.log(
+            f"{self._ul(uid)} 在冷却中、私聊通知没发到他手里 → 在{self._gl(gid)}里 @ 他提示了一次（不写原因；不算通知发到他手里）"
+            if ok
+            else f"{self._ul(uid)} 的群里提示没发出去" + (f"（{err}）" if err else "") + "：这段冷却不再提示"
+        )
+        return ok
+
+    def forget(self, uid, names=(), by_name=True, skip=()):
+        """删数据（拉黑庭这一半）：名单 / 冷却那一项留着（名字、原因、原话抹掉）、记的聊天删掉 → 动了几条。
+        by_name=True（管理员删某个人）：别人记录里提到他的名字（给的 names + 他用过的名片）换「某人」、【刚才那段】里署他名字的行删掉；
+          skip = 不能拿来连带的保留名（「机器人」、机器人的名字、管理员的名片…；v0.4.0 court-10）、不到 2 个字的也不算
+        by_name=False（v0.4.0 court-10：自助的「忘记我」、判删除时的真清数据）：完全不按名字 —— 不并他的历史名片、
+          别人的案子 / 申诉 / 名单原因一个字不动、【刚才那段】只按 QQ 号删（把名片改成「机器人」也抹不掉机器人的话）"""
         uid = str(uid or "")
         if not uid:
             return 0
-        n = self.store.forget(uid, set(names or ()) | set(self.msglog.names_of(uid)))
-        n += self.msglog.forget(uid, names)
+        if not by_name:
+            n = self.store.forget(uid, ())
+            n += self.msglog.forget(uid, (), by_name=False)
+            return n
+        sk = {str(x).strip().lower() for x in skip or () if str(x).strip()}
+        nm = {
+            str(x)
+            for x in set(names or ()) | set(self.msglog.names_of(uid))
+            if x and len(str(x)) >= 2 and str(x).strip().lower() not in sk
+        }
+        n = self.store.forget(uid, nm)
+        n += self.msglog.forget(uid, nm, skip=skip)
         return n

@@ -1,0 +1,67 @@
+{
+  "metadata": {
+    "display_name": "FatFish · Court",
+    "short_desc": "Trial before punishment: no rash blocking, no rash backing down, appeals allowed",
+    "desc": "The bot no longer blocks people over one angry remark, or backs down whenever someone says it is wrong. To stop talking to someone the model can only file a case: a judge model rules from the person's own quoted messages, the code checks every quote and only ever makes the ruling lighter, nobody is put on cooldown before the ruling, and the person can appeal. When someone says the bot got something wrong, it checks first and only then admits it, and remembers real mistakes so it does not repeat them. Works out of the box: just fill in \"Notify whom\" (your QQ number) and pick one model for the judge and one for fact-checking. Unfriending and data wiping only notify you by default, and extra model calls have daily caps (failed calls are not counted). Works alongside the other FatFish plugins without stepping on them. QQ (aiocqhttp) only; the commands and replies are in Chinese."
+  },
+  "views": {
+    "panel": {
+      "title": "Court panel",
+      "description": "Health check, block court, fact-check court, spending, troubleshooting"
+    }
+  },
+  "pages": {
+    "panel": {
+      "title": "Court panel",
+      "description": "Health check, block court, fact-check court, spending, troubleshooting"
+    }
+  },
+  "config": {
+    "court": {
+      "description": "Master switch",
+      "hint": "First time: fill in \"Notify whom\" (your QQ number), pick a judge model, then send /法庭 体检 (health check). Admin commands and the health check in private chat only recognise AstrBot's \"Admin ID\": add your QQ number there first (send /sid to see it).",
+      "enabled": {
+        "description": "Enable FatFish · Court",
+        "hint": "Off = neither court does anything (lessons and lists are kept; people on cooldown or permanently ignored are not blocked meanwhile)."
+      },
+      "show_advanced": {
+        "description": "Show all groups and advanced options",
+        "hint": "Off only folds them away: whatever you changed still applies. On shows the impersonation-check and appeal groups, the troubleshooting switch and the prices; the two courts have their own switches."
+      }
+    },
+    "fixup": {
+      "description": "Fact-check court (someone says the bot is wrong: check first, remember real mistakes)",
+      "enabled": {
+        "description": "Enable the fact-check court",
+        "hint": "Off = no cases, no checks, nothing added for the model (lessons are kept)."
+      },
+      "judge_provider_id": {
+        "description": "Model used for fact-checking (pick a cheap one)",
+        "hint": "Empty = the chat model of the conversation (often the most expensive). A cheap, fast model without thinking is recommended."
+      },
+      "show_advanced": {
+        "description": "Show this group's advanced options",
+        "hint": "Off only folds them away: advanced options you changed still apply."
+      }
+    },
+    "block": {
+      "description": "Block court (no blocking over one angry remark: case → judge's ruling → retrial during cooldown → second trial)",
+      "enabled": {
+        "description": "Enable the block court",
+        "hint": "Off = no cases, no retrials and nobody is blocked (the lists are kept and used again when you turn it back on)."
+      },
+      "judge_provider_id": {
+        "description": "Model used as the judge",
+        "hint": "Empty = the chat model of the conversation (often the most expensive). Recommended: DeepSeek V4 Pro with thinking on (19 built-in cases × 3 runs: 57 of 57 correct, about $0.11). Small or non-thinking models are not recommended as judges."
+      },
+      "notify_to": {
+        "description": "Notify whom",
+        "hint": "The setting that matters most: your QQ number (every case and appeal is sent to it in private chat). Empty = the AstrBot admins that are QQ numbers (up to 5)."
+      },
+      "show_advanced": {
+        "description": "Show this group's advanced options",
+        "hint": "Off only folds them away: advanced options you changed still apply."
+      }
+    }
+  }
+}

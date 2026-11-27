@@ -8,6 +8,10 @@
 当【网上查到的（可能不准）】放进判断模型的输入；判断规则里加一段怎么对待它（WEB_RULE）。超时就不带；每天有上限（main.py 数）。
 搜到的都是别人写的（防注入）：只留陈述句 —— 像指令的、对读者说话 / 让人做事的、像判定的（谁对谁错、结论）、问句整句去掉，
 网址和方括号去掉；整段夹在【网上查到的（可能不准）】和【网上查到的到此为止】中间（复查后加）。
+v0.4.0（court-15）：不再要求打开 AstrBot 的网页搜索总开关（web_status(ps, need_switch=False)：选了服务商、填了 key 就能用 ——
+  总开关一开对话模型自己也会去搜、多花一份钱）；main.py 取工具改用 fishkit 的 get_web_search_tool（AstrBot 4.30 的工具管理器
+  没有 get_builtin_tool 了、搜索工具挪到 astr_agent_runtime/tools）；拿到工具、马上要发请求时才占「上网查」的名额（没真发出去不计次）。
+  洗网页（statement / clean / trim / block）、超时（run）照旧
 """
 
 import asyncio
@@ -15,6 +19,11 @@ import html as _html
 import json
 import re
 from urllib.parse import urlsplit
+
+try:  # 插件里：core 是插件包的子包；单测把 core 当顶层包导入（from core import websearch），相对导入走不通 → 直接导入
+    from .. import fishkit as fk
+except ImportError:
+    import fishkit as fk
 
 HEAD = "【网上查到的（可能不准）】"
 END = "【网上查到的到此为止】"  # 复查后加：边界的另一头（搜到的里面方括号都换成了「」，伪造不出这一行）
@@ -27,7 +36,8 @@ WEB_RULE = (
     "这次 JSON 里多写一项 \"web\"：参考了网上查到的写「用了」，没参考写「没用」，跟常识冲突写「冲突」。"
 )
 
-# 「配置 → AI → 网页搜索」里选的服务商 → AstrBot 内置的搜索工具名（main.py 直接调这个工具，key 用 AstrBot 配的）
+# 「配置 → AI → 网页搜索」里选的服务商 → AstrBot 内置的搜索工具名（key 用 AstrBot 配的；v0.4.0 起 main.py 经 fishkit 按服务商取工具，
+# 这张表留着认「是不是认得的服务商」，跟 fishkit 的 WEB_SEARCH 是同样 9 家）
 WEB_TOOLS = {
     "tavily": "web_search_tavily",
     "bocha": "web_search_bocha",
@@ -56,18 +66,29 @@ class Off(Exception):
     """AstrBot 的网页搜索没开 / 没配好：跳过，不算出错"""
 
 
-def web_status(ps):
-    """AstrBot 的 provider_settings → (能不能用, 服务商 / 为什么不能用)"""
+def web_status(ps, need_switch=True):
+    """AstrBot 的 provider_settings → (能不能用, 服务商 / 为什么不能用)。只看配置，不发请求。
+    need_switch=True（老规矩，默认）：要先打开 AstrBot 的网页搜索总开关（web_search），用它选的那家、填了 key（AnySearch 不填也行）。
+    need_switch=False（v0.4.0 court-15，main.py 用这个）：不看总开关 —— 总开关一开，对话模型自己也会去搜、多花一份钱；
+      AstrBot 自带的搜索工具本来也只看有没有 key、不看总开关。选的那家填了 key 就用它；它没 key → 用 fishkit
+      web_search_candidates 排的第一家（别家填了 key 的；没 key 的 AnySearch 只在被选中时算）；都没有 → 写明为什么"""
     ps = ps if isinstance(ps, dict) else {}
-    if not ps.get("web_search"):
-        return False, "AstrBot 没开网页搜索（配置 → AI → 网页搜索）"
     prov = str(ps.get("websearch_provider") or "tavily")
+    if need_switch:
+        if not ps.get("web_search"):
+            return False, "AstrBot 没开网页搜索（配置 → AI → 网页搜索）"
+        if prov not in WEB_TOOLS:
+            return False, f"不认识 AstrBot 选的搜索服务商「{prov[:20]}」"
+        kn = WEB_KEYS.get(prov)
+        if kn and not ps.get(kn):
+            return False, f"AstrBot 的网页搜索（{prov}）没填 key"
+        return True, prov
+    cands = [p for p in fk.web_search_candidates(ps) if p in WEB_TOOLS]
+    if cands:
+        return True, cands[0]
     if prov not in WEB_TOOLS:
-        return False, f"不认识 AstrBot 选的搜索服务商「{prov[:20]}」"
-    kn = WEB_KEYS.get(prov)
-    if kn and not ps.get(kn):
-        return False, f"AstrBot 的网页搜索（{prov}）没填 key"
-    return True, prov
+        return False, f"不认识 AstrBot 选的搜索服务商「{prov[:20]}」，别家也没填 key"
+    return False, f"AstrBot 的网页搜索（{prov}）没填 key（配置 → AI → 网页搜索里填；总开关不用开）"
 
 
 # ───────── 搜索词：只用规则 ─────────
@@ -81,7 +102,7 @@ _TAIL = re.compile(r"[吗呢吧啊呀哦嘛啦哈～~！!？?。，,…\s]+$")
 _SELF = re.compile(
     r"发不了|发不出|不能发|不会发|做不到|弄不了|干不了|没开|打不开|看不了|看不到|听不了|听不到|唱不了|没有这个功能|不支持"
 )
-# 现在几点、今天几号星期几（问的、说的都算）：判断模型的输入里有本机时间（v0.2.1），不用搜
+# 现在几点、今天几号星期几（问的、说的都算）：判断模型的输入里有【现在】（v0.2.1；v0.4.0 起按 AstrBot 配的时区），不用搜
 _CLOCK = re.compile(
     r"(?:现在|今天|明天|昨天|后天|前天|今晚|今早|这周|本周|下周|上周)(?:是|已经)?"
     r"(?:几点|几号|星期|周[一二三四五六日天几]|礼拜|几月|上午|下午|晚上|早上|凌晨|中午|\d{1,2}\s*(?:点|号|日|月))"
@@ -124,7 +145,7 @@ def query_of(case):
     if not q:
         h = tidy(her)
         if _CLOCK.search(h) or _CLOCK.search(ask):
-            return "", "问的是现在几点 / 今天几号（判断模型有本机时间）"
+            return "", "问的是现在几点 / 今天几号（判断模型的输入里有现在的时间）"
         if _meat(h) < 3:
             return "", "抽不出搜索词（实词太少）"
         q = h

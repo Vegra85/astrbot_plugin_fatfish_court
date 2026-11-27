@@ -5,236 +5,492 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>鱼力max · 法庭</title>
 <style>
-  :root { --bg:#ffffff; --fg:#1f2328; --muted:#656d76; --line:#e5e7eb; --card:#f6f8fa; --accent:#2563eb; --bad:#c2410c; --ok:#15803d; --warnbg:#fff7ed; }
-  html[data-theme="dark"] { --bg:#16181d; --fg:#e6e6e6; --muted:#9aa4b2; --line:#2c313a; --card:#1e2128; --accent:#60a5fa; --bad:#fb923c; --ok:#4ade80; --warnbg:#2a1f16; }
+  :root {
+    --bg:#ffffff; --fg:#1f2328; --muted:#656d76; --line:#e5e7eb; --card:#f6f8fa; --accent:#2563eb;
+    --bad:#c2410c; --badbg:#fff1ec; --warn:#a16207; --warnbg:#fffbeb; --ok:#15803d; --okbg:#effdf3; --skip:#6b7280; --skipbg:#f3f4f6;
+    --shadow:rgba(15,23,42,.18);
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg:#16181d; --fg:#e6e6e6; --muted:#9aa4b2; --line:#2c313a; --card:#1e2128; --accent:#60a5fa;
+    --bad:#fb923c; --badbg:#2a1a14; --warn:#facc15; --warnbg:#2a2412; --ok:#4ade80; --okbg:#12261a; --skip:#9ca3af; --skipbg:#22252b;
+    --shadow:rgba(0,0,0,.55);
+  }
   * { box-sizing: border-box; }
-  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:14px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
-  h1 { font-size:18px; margin:0 0 4px; }
-  h2 { font-size:15px; margin:22px 0 8px; }
-  h3 { font-size:14px; margin:16px 0 6px; color:var(--muted); font-weight:600; }
-  .sub { color:var(--muted); margin:0 0 14px; }
-  .tabs { display:flex; gap:6px; margin:0 0 12px; }
+  body { margin:0; padding:12px 16px 24px; background:var(--bg); color:var(--fg); font:14px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  h2 { font-size:15px; margin:20px 0 8px; }
+  h3 { font-size:14px; margin:14px 0 6px; color:var(--muted); font-weight:600; }
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; margin:0 0 10px; }
+  .top .brand { font-size:16px; font-weight:600; }
+  .top .meta { color:var(--muted); font-size:13px; }
+  .top .tools { margin-left:auto; display:flex; align-items:center; gap:12px; font-size:13px; color:var(--muted); }
+  .top label { display:flex; align-items:center; gap:4px; cursor:pointer; color:var(--fg); }
+  .bar { border-radius:10px; padding:7px 12px; margin:0 0 10px; border:1px solid var(--line); }
+  .bar.error { background:var(--badbg); border-color:var(--bad); }
+  .bar.warn { background:var(--warnbg); border-color:var(--warn); }
+  .bar.ok { background:var(--okbg); border-color:var(--ok); }
+  .bar.skip { background:var(--skipbg); }
+  .bar.click { cursor:pointer; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:10px; margin:0 0 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px; min-width:0; }
+  .card b { display:block; font-size:20px; line-height:1.3; }
+  .card span { color:var(--muted); font-size:12px; }
+  .card i { display:block; color:var(--muted); font-size:11px; font-style:normal; word-break:break-word; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 6px; }
   .tabs button { font-size:13px; padding:4px 14px; }
   .tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-  .card b { display:block; font-size:22px; }
-  .card span { color:var(--muted); font-size:12px; }
-  .info { margin:10px 0 0; color:var(--muted); font-size:13px; }
+  .info { margin:8px 0 0; color:var(--muted); font-size:13px; }
   .info b { color:var(--fg); font-weight:500; }
   .list { display:flex; flex-direction:column; gap:8px; }
-  .item { border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  .item { border:1px solid var(--line); border-radius:10px; padding:8px 12px; min-width:0; }
   .item.faded { opacity:.6; }
-  .item .meta { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; }
-  .item .meta .who { color:var(--fg); }
-  .item .meta .right { margin-left:auto; display:flex; gap:6px; }
-  .item .text { margin-top:2px; word-break:break-word; }
-  .item .why { margin-top:2px; color:var(--muted); font-size:12px; word-break:break-word; }
+  .meta { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; }
+  .meta .who { color:var(--fg); }
+  .meta .right { margin-left:auto; display:flex; flex-wrap:wrap; gap:6px; }
+  .text { margin-top:2px; word-break:break-word; }
+  .why { margin-top:2px; color:var(--muted); font-size:12px; word-break:break-word; }
   .tag { display:inline-block; padding:0 6px; border-radius:6px; font-size:12px; border:1px solid var(--line); white-space:nowrap; color:var(--muted); }
-  .tag.bad { color:var(--bad); border-color:var(--bad); }
+  .tag.bad, .tag.error { color:var(--bad); border-color:var(--bad); }
+  .tag.warn { color:var(--warn); border-color:var(--warn); }
   .tag.ok { color:var(--ok); border-color:var(--ok); }
+  .tag.skip { color:var(--skip); }
   .empty { color:var(--muted); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
   .muted { color:var(--muted); }
   .note { color:var(--muted); font-size:13px; margin:0 0 8px; }
-  .warn { background:var(--warnbg); border:1px solid var(--bad); border-radius:10px; padding:8px 12px; margin:0 0 10px; }
-  #err { color:var(--bad); margin:0 0 8px; }
-  #msg { color:var(--ok); margin:0 0 8px; }
+  .warnbox { background:var(--warnbg); border:1px solid var(--warn); border-radius:10px; padding:8px 12px; margin:8px 0; }
+  #err { color:var(--bad); margin:0 0 6px; }
+  #msg { color:var(--ok); margin:0 0 6px; }
   button { font:inherit; font-size:12px; padding:2px 10px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg); cursor:pointer; }
   button:hover { border-color:var(--accent); color:var(--accent); }
   button.main { background:var(--accent); border-color:var(--accent); color:#fff; font-size:13px; padding:4px 12px; }
+  button.main:hover { color:#fff; opacity:.9; }
   button.danger:hover { border-color:var(--bad); color:var(--bad); }
+  button.main.danger { background:var(--bad); border-color:var(--bad); }
+  button.main.danger:hover { color:#fff; }
   button:disabled { opacity:.5; cursor:default; }
+  details > summary { cursor:pointer; list-style:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary .open-hint::before { content:"展开 ▸"; }
+  details[open] > summary .open-hint::before { content:"收起 ▾"; }
+  .open-hint { color:var(--accent); font-size:12px; }
+  .detail { margin-top:6px; padding-top:6px; border-top:1px dashed var(--line); font-size:13px; }
+  .detail ul { margin:2px 0 6px; padding-left:20px; }
+  .detail li { word-break:break-word; }
   .edit { display:none; margin-top:8px; gap:6px; flex-direction:column; }
   .edit.on { display:flex; }
   .edit label { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
   .edit label span { width:64px; flex:none; }
   .edit input { flex:1; min-width:0; font:inherit; font-size:13px; padding:3px 8px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  .row input[type=text] { flex:0 1 220px; min-width:0; font:inherit; padding:4px 8px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
-  .hide { display:none; }
+  .row input[type=text] { flex:0 1 240px; min-width:0; font:inherit; padding:4px 8px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  .scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line); border-radius:10px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { text-align:left; vertical-align:top; padding:6px 10px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; white-space:nowrap; background:var(--card); }
+  tr:last-child td { border-bottom:none; }
+  td.num { white-space:nowrap; }
+  tr.sub td { color:var(--muted); font-size:12px; padding-top:0; }
+  .ck-item { border-left:4px solid var(--line); }
+  .ck-item.error { border-left-color:var(--bad); }
+  .ck-item.warn { border-left-color:var(--warn); }
+  .ck-item.ok { border-left-color:var(--ok); }
+  .ck-item.skip { border-left-color:var(--skip); }
+  .ck-item dl { margin:4px 0 0; display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:13px; }
+  .ck-item dt { color:var(--muted); white-space:nowrap; }
+  .ck-item dd { margin:0; word-break:break-word; }
+  footer { margin-top:24px; padding-top:10px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .hide { display:none !important; }
+  .dlg { position:fixed; inset:0; background:var(--shadow); display:flex; align-items:center; justify-content:center; padding:16px; z-index:10; }
+  .dlg .box { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:12px; padding:14px 16px; width:100%; max-width:520px; max-height:90vh; overflow:auto; box-shadow:0 8px 30px var(--shadow); }
+  .dlg h3 { color:var(--fg); margin:0 0 8px; font-size:15px; }
+  .dlg ul { margin:0 0 8px; padding-left:20px; font-size:13px; }
+  .dlg li { margin:2px 0; word-break:break-word; }
+  @media (max-width:560px) { .top .tools { margin-left:0; width:100%; justify-content:space-between; } .card b { font-size:18px; } }
 </style>
 </head>
 <body>
-<h1>鱼力max · 法庭</h1>
-<p class="sub">两个庭：拉黑庭（不让一句气话就把人拉黑：法官判了才冷却 / 删除，只往轻里压）和纠错庭（有人指出机器人说错了先核对，真错了记成教训）。</p>
+<header class="top">
+  <span class="brand">鱼力max · 法庭 <span id="ver">v-</span></span>
+  <span class="meta">AstrBot <span id="astr">-</span> · 总开关：<b id="onoff">-</b> · 时间按 <span id="tzl">-</span></span>
+  <span class="tools">
+    <label title="默认只显示打码的号（人#编码、群#编码）和名字首字；打开以后 5 分钟自动关，刷新页面也会关"><input type="checkbox" id="full"> 显示完整号码</label>
+    <span id="upd">还没读到</span>
+  </span>
+</header>
+<div id="fullbar" class="bar warn hide">正在显示完整号码和群名，截图前记得关（<span id="fullleft">5:00</span> 后自动关）。</div>
+<div id="ckbar" class="bar skip click" role="button" tabindex="0" title="点开看体检">体检还没跑完</div>
 <div id="err"></div>
 <div id="msg"></div>
-<div class="tabs"><button id="tab-block" class="on">拉黑庭</button><button id="tab-fix">纠错庭</button></div>
+<div class="cards" id="cards"></div>
+<nav class="tabs" id="tabs">
+  <button data-tab="ck">体检</button>
+  <button data-tab="block" class="on">拉黑庭</button>
+  <button data-tab="fix">纠错庭</button>
+  <button data-tab="spend">花费</button>
+  <button data-tab="help">哪里不对</button>
+</nav>
+
+<section id="sec-ck" class="hide">
+  <div class="row" style="margin-top:10px"><span id="ck-sum" class="muted">-</span><button id="ck-redo">重新检查</button></div>
+  <p class="note">只读：不调模型、不连外网、不改任何设置。跟「/法庭 体检」是同一份。按 错误 → 警告 → 查不了 → 正常 排。</p>
+  <div class="list" id="ck-list"></div>
+</section>
 
 <section id="sec-block">
-<div id="b-broken" class="warn hide"></div>
-<div class="cards">
-  <div class="card"><b id="b-cooling">-</b><span>冷却中（含审理中）</span></div>
-  <div class="card"><b id="b-blocked">-</b><span>永久不理</span></div>
-  <div class="card"><b id="b-cooled">-</b><span>冷却过（再立案直接二审）</span></div>
-  <div class="card"><b id="b-appeals">-</b><span>申诉</span></div>
-  <div class="card"><b id="b-msgs">-</b><span>记着的卷宗材料（条）</span></div>
-</div>
-<p class="info">拉黑庭：<b id="bi-on">-</b> · 模型立案：<b id="bi-model">-</b> · 群聊 / 私聊立案：<b id="bi-scene">-</b> · 再审 / 二审：<b id="bi-trial">-</b><br>
-法官：<b id="bi-judge">-</b> · 删除以后：永久不理（真做）· 删好友 <b id="bi-friend">-</b> · 清数据 <b id="bi-wipe">-</b> · 每天最多开庭 <b id="bi-cd">-</b> 次、删除 <b id="bi-dd">-</b> 个<br>
-冒充核对：<b id="bi-guard">-</b> · 申诉：<b id="bi-appeal">-</b> · 通知管理员：<b id="bi-notify">-</b></p>
-<p class="info" id="bi-selftest"></p>
+  <div id="b-broken" class="warnbox hide"></div>
+  <p class="info">拉黑庭：<b id="bi-on">-</b> · 模型立案：<b id="bi-model">-</b> · 群聊 / 私聊立案：<b id="bi-scene">-</b> · 再审 / 二审：<b id="bi-trial">-</b><br>
+  法官：<b id="bi-judge">-</b> · 删除以后：永久不理（真做）· 删好友 <b id="bi-friend">-</b> · 清数据 <b id="bi-wipe">-</b> · 每天最多开庭 <b id="bi-cd">-</b> 次、删除 <b id="bi-dd">-</b> 个<br>
+  冒充核对：<b id="bi-guard">-</b> · 申诉：<b id="bi-appeal">-</b> · 通知管理员：<b id="bi-notify">-</b> · 「冷却过」<b id="bi-cooled">-</b> · 开庭到上限以后：<b id="bi-cap">-</b> · QQ 群主 / 群管理员：<b id="bi-role">-</b></p>
+  <p class="info" id="bi-selftest"></p>
+  <p class="note">改这些去 <span class="conf-where">AstrBot WebUI → 插件 → 鱼力max · 法庭 → 配置</span> → 拉黑庭（高级项先打开「显示这一组的高级项」）。面板不改配置。</p>
 
-<h2>冷却中 / 审理中</h2>
-<p class="note">这段时间所有群和私聊都不理他；他冲机器人说的话只当证据收（机器人看不到、不回），说完安静一阵再审。「撤销」= 马上解除，之前的线索、案子不再算。</p>
-<div class="list" id="b-cool-list"></div>
+  <h2>冷却中 / 审理中</h2>
+  <p class="note">这段时间所有群和私聊都不理他；他冲机器人说的话只当证据收（机器人看不到、不回），说完安静一阵再审。「撤销」= 马上解除，之前的线索、案子不再算。</p>
+  <div class="list" id="b-cool-list"></div>
 
-<h2>永久不理</h2>
-<p class="note">判了删除的人：所有群和私聊都不理、他再加好友自动拒绝。「撤销」= 解除（删掉的好友要他重新加；清掉的数据回不来）。</p>
-<div class="list" id="b-block-list"></div>
+  <h2>永久不理</h2>
+  <p class="note">判了删除的人：所有群和私聊都不理、他再加好友自动拒绝。「撤销」= 解除（删掉的好友要他重新加；清掉的数据回不来）。</p>
+  <div class="list" id="b-block-list"></div>
 
-<h2>冷却过</h2>
-<p class="note">冷却到点、没被删的人。再被立案直接二审（删除 / 保留）。「清掉」= 以后再被立案从一审开始。</p>
-<div class="list" id="b-cooled-list"></div>
+  <h2>冷却过</h2>
+  <p class="note">冷却到点、没被删的人。再被立案直接二审（删除 / 保留）。「清掉」= 只清「冷却过」：以后再被立案从一审开始（不解除永久不理 / 冷却，不通知他）。「撤销」是另一回事：解除名单、之前的都不算，还可能私聊告诉他。</p>
+  <div class="list" id="b-cooled-list"></div>
 
-<h2>最近的案子</h2>
-<div class="list" id="b-cases"></div>
+  <h2>最近的案子</h2>
+  <p class="note">点开看：被引用、代码核实过的原话（每句最多 60 字）、法官用的模型和耗时、每次再审的判词，以及删好友 / 清数据的结果（影子模式写「本来会删 / 本来会清」）。</p>
+  <div class="list" id="b-cases"></div>
 
-<h2>申诉</h2>
-<p class="note">被冷却 / 永久不理的人私聊「/申诉 理由」，或者加好友时写的话。法庭不审申诉，要撤就点上面的「撤销」。</p>
-<div class="list" id="b-appeal-list"></div>
+  <h2>立案记录</h2>
+  <p class="note">每次有人（模型 / 管理员）想把谁交给拉黑庭都记一笔，没立成的写原因：是管理员、认 AI 认出是机器人、今天开庭到上限、对不上是谁、这一小时立案到上限、群主 / 群管理员不立案。撤销、清掉也记在这里。</p>
+  <div class="scroll"><table><thead><tr><th>时间</th><th>谁立案</th><th>对谁</th><th>原因</th><th>结果</th></tr></thead><tbody id="b-tries"></tbody></table></div>
+
+  <h2>申诉</h2>
+  <p class="note">被冷却 / 永久不理的人私聊「/申诉 理由」，或者加好友时写的话。法庭不审申诉，要撤就点上面的「撤销」。</p>
+  <div class="list" id="b-appeal-list"></div>
 </section>
 
 <section id="sec-fix" class="hide">
-<div class="cards">
-  <div class="card"><b id="n-cases">-</b><span>今天立案（不受理 <i id="n-rejected">-</i>）</span></div>
-  <div class="card"><b id="n-screened">-</b><span>今天核对了几次</span></div>
-  <div class="card"><b id="n-wrong">-</b><span>核对下来确实错了</span></div>
-  <div class="card"><b id="n-learned">-</b><span>今天记的教训</span></div>
-  <div class="card"><b id="n-given">-</b><span>核对结果给模型看</span></div>
-  <div class="card"><b id="n-reminded">-</b><span>提醒以前说错过（条）</span></div>
-  <div class="card"><b id="n-format">-</b><span>格式状态（轮）</span></div>
-  <div class="card"><b id="n-digits">-</b><span>只留数字 / 不发</span></div>
-</div>
-<p class="info">核对模型：<b id="i-judge">-</b> · 有人指出说错了：<b id="i-court">-</b> · 格式 / 验证要求：<b id="i-verify">-</b> · 教训：<b id="i-lessons">-</b> · 核对时上网查：<b id="i-web">-</b></p>
-<div id="web-warn" class="warn hide"></div>
+  <div class="cards" style="margin-top:10px">
+    <div class="card"><b id="n-cases">-</b><span>今天立案（不受理 <i id="n-rejected" style="display:inline">-</i>）</span></div>
+    <div class="card"><b id="n-screened">-</b><span>今天核对了几次</span></div>
+    <div class="card"><b id="n-wrong">-</b><span>核对下来确实错了</span></div>
+    <div class="card"><b id="n-learned">-</b><span>今天记的教训</span></div>
+    <div class="card"><b id="n-given">-</b><span>核对结果给模型看</span></div>
+    <div class="card"><b id="n-reminded">-</b><span>提醒以前说错过（条）</span></div>
+    <div class="card"><b id="n-format">-</b><span>格式状态（轮）</span></div>
+    <div class="card"><b id="n-digits">-</b><span>只留数字 / 不发</span></div>
+  </div>
+  <p class="info">核对模型：<b id="i-judge">-</b> · 有人指出说错了：<b id="i-court">-</b> · 格式 / 验证要求：<b id="i-verify">-</b> · 教训：<b id="i-lessons">-</b> · 核对时上网查：<b id="i-web">-</b></p>
+  <p class="note">改这些去 <span class="conf-where">AstrBot WebUI → 插件 → 鱼力max · 法庭 → 配置</span> → 纠错庭（高级项先打开「显示这一组的高级项」）。</p>
+  <div id="web-warn" class="warnbox hide"></div>
 
-<h2>教训</h2>
-<p class="note">真错了才记（判断模型核对过、它确实错了；或者验证程序那种场合连着没过）。同一件事会合并；<span id="i-fade">-</span> 天没碰到、没用到就淡出（淡出的不再给模型看）。每一条都能改、能删。</p>
-<div class="list" id="lessons"></div>
+  <h2>教训</h2>
+  <p class="note">真错了才记（判断模型核对过、它确实错了；或者验证程序那种场合连着没过）。同一件事会合并；<span id="i-fade">-</span> 天没碰到、没用到就淡出（淡出的不再给模型看）。每一条都能改、能删（删要再确认一次）。</p>
+  <div class="list" id="lessons"></div>
 
-<h2>最近的核对</h2>
-<div class="list" id="cases"></div>
+  <h2>最近的核对</h2>
+  <div class="list" id="cases"></div>
 
-<h2>格式 / 验证要求</h2>
-<div class="list" id="live"></div>
-<div class="list" id="events" style="margin-top:8px"></div>
+  <h2>格式 / 验证要求</h2>
+  <div class="list" id="live"></div>
+  <div class="list" id="events" style="margin-top:8px"></div>
 </section>
 
-<h2>删数据</h2>
-<p class="note">删掉跟某个人有关的东西（两个庭的都删）：纠错庭里他指出的、关于他的、提到他名字或 QQ 号的教训，他的案子和核对结果；拉黑庭里记的他的话、线索、申诉。永久不理 / 冷却的名单还留着他的号（不然删数据 = 解封），名字、原因、原话抹掉。删了就找不回来。群友也可以自己发「/纠错 忘记我」。</p>
-<div class="row">
-  <input type="text" id="forget-qq" placeholder="QQ 号" maxlength="15" inputmode="numeric">
-  <button class="main danger" id="forget-go">删掉他的数据</button>
+<section id="sec-forget">
+  <h2>删数据</h2>
+  <p class="note">删掉跟某个人有关的东西（两个庭的都删）：纠错庭里他指出的、关于他的、提到他名字或 QQ 号的教训，他的案子和核对结果；拉黑庭里记的他的话、线索、申诉。永久不理 / 冷却的名单还留着他的号（不然删数据 = 解封），名字、原因、原话抹掉。先给你看会删多少，确认了才删；删了就找不回来。群友也可以自己发「/纠错 忘记我」。</p>
+  <div class="row">
+    <input type="text" id="forget-qq" placeholder="QQ 号或 人#编码" maxlength="20">
+    <button class="main danger" id="forget-go">删掉他的数据</button>
+  </div>
+  <h2>面板操作记录</h2>
+  <p class="note">在面板上做过的撤销、清掉、删教训、删数据、打开完整号码（只记打过码的：谁、做了什么）。</p>
+  <div class="list" id="audit"></div>
+</section>
+
+<section id="sec-spend" class="hide">
+  <p class="info" id="sp-line">-</p>
+  <p class="note" id="sp-note"></p>
+  <div class="scroll"><table>
+    <thead><tr><th>用途</th><th>用哪个模型</th><th>今天 次数 / 上限</th><th>今天 token（输入 / 命中缓存 / 输出）</th><th>估算花费</th><th>7 天</th><th>30 天</th><th>失败 / 熔断</th></tr></thead>
+    <tbody id="sp-rows"></tbody>
+  </table></div>
+  <p class="note" id="sp-price" style="margin-top:8px"></p>
+</section>
+
+<section id="sec-help" class="hide">
+  <p class="note" style="margin-top:10px">症状 → 先看什么 → 改哪项（跟 README「常见问题」是同一份）。还不行就先看「体检」页。</p>
+  <div class="scroll"><table><thead><tr><th>症状</th><th>先看什么</th><th>改哪项</th></tr></thead><tbody id="help-rows"></tbody></table></div>
+</section>
+
+<footer>号码和群名默认打码；面板只给 AstrBot 管理员看。面板不改任何配置：改配置去 <span class="conf-where">AstrBot WebUI → 插件 → 鱼力max · 法庭 → 配置</span>。说明、反馈：插件的 README。</footer>
+
+<div id="dlg" class="dlg hide" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+  <div class="box">
+    <h3 id="dlg-t"></h3>
+    <ul id="dlg-l"></ul>
+    <p id="dlg-n" class="note"></p>
+    <div class="row"><button class="main danger" id="dlg-ok">确认</button><button id="dlg-no">算了</button></div>
+  </div>
 </div>
 
 <script>
 (function () {
+  "use strict";
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
-  const ago = (t) => {
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const POLL_MS = 15000;
+  const S = {
+    api: null, d: null, ck: null, sp: null, tab: "block",
+    full: false, fullUntil: 0, opening: false, fullSec: 300,
+    editing: null, dlg: null, at: 0, skew: 0, polls: 0, open: new Set(), busyLoad: false, again: false,
+  };
+  const MODE = { off: "不删 / 不清", shadow: "只提醒（本来会做）", auto: "真做" };
+  const CAP = { release: "不立案（照常回他）", cool: "只冷却（不开庭）" };
+  const ROLE = { normal: "照常审", protect: "只走一审、不会被删除", skip: "不立案" };
+  const FIELDS = [["when", "什么情况"], ["wrong", "错的说法"], ["right", "对的说法"], ["basis", "依据"], ["topic", "话题词"]];
+  const ST = { error: "错误", warn: "警告", ok: "正常", skip: "查不了" };
+
+  // ───── 时间（按服务器的钟算「几分钟前」：WebUI 开在别的电脑上也对得上）─────
+  const nowS = () => Date.now() / 1000 + S.skew;
+  function ago(t) {
     if (!t) return "";
-    const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
+    const s = Math.max(0, Math.floor(nowS() - Number(t)));
     if (s < 60) return s + " 秒前";
     if (s < 3600) return Math.floor(s / 60) + " 分钟前";
     if (s < 86400) return Math.floor(s / 3600) + " 小时前";
     return Math.floor(s / 86400) + " 天前";
-  };
-  const until = (t) => {
+  }
+  function until(t) {
     if (!t) return "";
-    const s = Math.floor(t - Date.now() / 1000);
+    const s = Math.floor(Number(t) - nowS());
     if (s <= 0) return "已经到点";
     if (s < 3600) return "还有 " + Math.ceil(s / 60) + " 分钟";
     return "还有 " + (s / 3600).toFixed(1) + " 小时";
-  };
-  const MODE = { off: "不删 / 不清", shadow: "只提醒（本来会做）", auto: "真做" };
-  const FIELDS = [["when", "什么情况"], ["wrong", "错的说法"], ["right", "对的说法"], ["basis", "依据"], ["topic", "话题词"]];
-  let api = null, last = null, editing = null;
+  }
+  function stamp(t) {  // 钟点按 AstrBot 配的时区写（后端给 tz_off），跟私聊通知里的一样；拿不到就按这台电脑的时区
+    if (!t) return "";
+    const off = S.d && typeof S.d.tz_off === "number" ? S.d.tz_off : null;
+    const p = (n) => String(n).padStart(2, "0");
+    if (off == null) {
+      const l = new Date(Number(t) * 1000);
+      return p(l.getMonth() + 1) + "-" + p(l.getDate()) + " " + p(l.getHours()) + ":" + p(l.getMinutes());
+    }
+    const u = new Date((Number(t) + off) * 1000);
+    return p(u.getUTCMonth() + 1) + "-" + p(u.getUTCDate()) + " " + p(u.getUTCHours()) + ":" + p(u.getUTCMinutes());
+  }
+  const when = (t) => t ? '<span title="' + esc(stamp(t)) + '">' + esc(ago(t)) + "</span>" : "";
+  const secs = (ms) => ms ? (Number(ms) / 1000).toFixed(1) + " 秒" : "";
+  const n0 = (x) => (x == null || x === "" ? 0 : x);
+  function fmtN(x) {
+    const v = Number(x || 0);
+    if (v < 1e3) return String(Math.round(v));
+    if (v < 1e4) return (v / 1e3).toFixed(1).replace(/\.0$/, "") + "千";
+    if (v < 1e8) return (v / 1e4).toFixed(1).replace(/\.0$/, "") + "万";
+    return (v / 1e8).toFixed(1).replace(/\.0$/, "") + "亿";
+  }
+  const usd = (x) => (x == null ? "—" : "$" + Number(x).toFixed(4));
 
+  // ───── 人 / 号（默认打码：人#编码、名字首字；开着「显示完整号码」才是原号）─────
+  function idOf(e, key) {
+    if (e && e.uid) return e.uid;
+    return S.d && !S.d.masked ? key : "";
+  }
+  function who(e, key) {
+    const id = idOf(e, key);
+    const nm = (e && e.name) || "";
+    return '<span class="who">' + (nm ? esc(nm) + " " : "") + "(" + esc(id || "?") + ")</span>";
+  }
+  const refOf = (e, key) => (e && e.ref) || key || "";
+  function btn(op, label, ref, disabled, title, extra) {
+    return '<button class="danger" data-op="' + op + '" data-ref="' + esc(ref) + '"' + (extra || "") + (disabled ? " disabled" : "") +
+      (title ? ' title="' + esc(title) + '"' : "") + ">" + esc(label) + "</button>";
+  }
+  function personRow(key, e, extra, buttons, why) {
+    return '<div class="item"><div class="meta">' + who(e, key) + (e.where ? "<span>" + esc(e.where) + "</span>" : "") + extra +
+      '<span class="right">' + buttons.join("") + "</span></div>" +
+      (why || e.why ? '<div class="why">' + (why || "原因：" + esc(e.why)) + "</div>" : "") + "</div>";
+  }
+
+  // ───── 顶栏 / 今天 / 体检条 ─────
+  function renderTop(d) {
+    $("ver").textContent = "v" + (d.version || "-");
+    $("astr").textContent = d.astrbot || "?";
+    $("onoff").textContent = d.all ? "开" : "关";
+    $("tzl").textContent = d.tz || "AstrBot 的时区";
+    document.querySelectorAll(".conf-where").forEach((x) => { x.textContent = d.conf_where || x.textContent; });
+    if (d.full_sec) S.fullSec = Number(d.full_sec) || 300;
+  }
+  function card(big, label, sub) {
+    return '<div class="card"><b>' + big + "</b><span>" + esc(label) + "</span>" + (sub ? "<i>" + sub + "</i>" : "") + "</div>";
+  }
+  function renderCards(c) {
+    if (!c) return;
+    const llm = c.llm || {};
+    const parts = (llm.parts || []).map((p) => esc(p.use) + " " + esc(p.calls) + "/" + esc(p.limit) + (p.brk ? "（熔断中）" : "") + (p.fail ? "（失败 " + esc(p.fail) + "）" : "")).join(" · ");
+    $("cards").innerHTML =
+      card(esc(n0(llm.calls)) + " / " + esc(n0(llm.limit)), "今天调模型（法庭自己调的）", parts || "这会儿都没开") +
+      card(esc(n0((c.cases || {}).n)) + " / " + esc(n0((c.cases || {}).limit)), "今天开庭") +
+      card(esc(n0((c.deletes || {}).n)) + " / " + esc(n0((c.deletes || {}).limit)), "今天判删除") +
+      card(esc(n0(c.cooling)), "冷却中（含审理中）") +
+      card(esc(n0(c.blocked)), "永久不理") +
+      card(esc(n0((c.screened || {}).n)) + " / " + esc(n0((c.screened || {}).limit)), "纠错庭今天核对", "记了教训 " + esc(n0(c.learned)) + " 条") +
+      card(esc(usd(c.usd)), "今天额外花费（约）", "只算法庭自己调的模型");
+  }
+  function sumText(s) {
+    s = s || {};
+    const e = s.error || 0, w = s.warn || 0;
+    if (!e && !w) return "全过（" + (s.ok || 0) + " 项正常" + (s.skip ? "、" + s.skip + " 项查不了" : "") + "）";
+    return [e ? e + " 项错误" : "", w ? w + " 项警告" : "", (s.ok || 0) + " 项正常"].filter(Boolean).join("、");
+  }
+  function renderCkBar(rep) {
+    const bar = $("ckbar");
+    if (!rep || !rep.items) { bar.className = "bar skip click"; bar.textContent = "体检还没跑完（点开看）"; return; }
+    const s = rep.summary || {};
+    const first = (rep.items || []).find((x) => x.status === (s.error ? "error" : "warn"));
+    if (s.error) { bar.className = "bar error click"; bar.textContent = "体检：" + sumText(s) + "。先看「" + (first ? first.title : "") + "」（点开）"; }
+    else if (s.warn) { bar.className = "bar warn click"; bar.textContent = "体检：" + sumText(s) + "。先看「" + (first ? first.title : "") + "」（点开）"; }
+    else { bar.className = "bar ok click"; bar.textContent = "体检全过：" + sumText(s); }
+  }
+  function renderCk(rep) {
+    S.ck = rep || S.ck;
+    rep = S.ck;
+    renderCkBar(rep);
+    if (!rep || !rep.items) return;
+    $("ck-sum").textContent = (rep.name || "鱼力max · 法庭") + " " + (rep.version || "") + " 体检（AstrBot " + (rep.astrbot || "?") + "，" + ago(rep.at) + "查的）：" + sumText(rep.summary);
+    $("ck-list").innerHTML = (rep.items || []).map((x) => {
+      const rows = [["现在", x.now], ["影响", x.why], ["怎么改", x.fix], ["去哪改", x.where]].filter((r) => r[1]);
+      return '<div class="item ck-item ' + esc(x.status) + '"><div class="meta"><span class="tag ' + esc(x.status) + '">' + esc(ST[x.status] || x.status) +
+        '</span><span class="who">' + esc(x.title) + "</span><span>" + esc(x.group || "") + "</span>" +
+        (x.scope && x.scope !== "global" ? "<span>" + esc(String(x.scope).replace(/^group:/, "只这个群：")) + "</span>" : "") + "</div>" +
+        (rows.length ? "<dl>" + rows.map((r) => "<dt>" + r[0] + "</dt><dd>" + esc(r[1]) + "</dd>").join("") + "</dl>" : "") + "</div>";
+    }).join("") || '<div class="empty">没有体检项。</div>';
+  }
+
+  // ───── 拉黑庭 ─────
+  function caseHtml(c, b) {
+    const rt = (c.retrials || []).filter((r) => r && typeof r === "object");
+    const res = c.result || c.state || "";
+    const bad = ["删除", "冷却"].includes(res) || c.state === "冷却中" || c.state === "审理中";
+    const qs = (c.quotes || []).filter((q) => q && typeof q === "object");
+    const head = '<div class="meta">' + when(c.t) + "<span>" + esc(c.where || "") + "</span>" + who(c) +
+      '<span class="tag">' + esc(c.stage || "") + "</span>" + '<span class="tag">' + esc(c.by || "机器人") + "立案</span>" +
+      (c.verdict ? '<span class="tag">法官判 ' + esc(c.verdict) + "</span>" : "") +
+      '<span class="tag' + (bad ? " bad" : (res === "放过" ? " ok" : "")) + '">' + esc(res) + "</span>" +
+      (rt.length ? '<span class="tag">再审 ' + rt.length + " 次</span>" : "") +
+      (c.wiped ? '<span class="tag">删过数据</span>' : "") + (c.pardoned ? '<span class="tag ok">撤销了</span>' : "") +
+      '<span class="right"><span class="open-hint"></span></span></div>' +
+      '<div class="text">原因：' + esc(c.why || "") + (c.reason ? " · 法官：" + esc(c.reason) : "") + "</div>";
+    const li = [];
+    li.push("案号 " + esc(c.id) + " · 核实 " + esc(c.n_ok || 0) + " 句" + (c.days ? "（分布 " + esc(c.days) + " 天）" : "") +
+      (c.kind ? " · 越线的种类：" + esc(c.kind) : "") + (c.protect ? " · " + esc(c.protect) + "：只走一审、不会被删除" : ""));
+    if (c.result_why) li.push("结果说明：" + esc(c.result_why));
+    if (c.model || c.ms) li.push("法官模型：" + esc(c.model || "（没记）") + (c.ms ? " · 用时 " + esc(secs(c.ms)) : ""));
+    if (c.friend || c.wipe) li.push("删好友：" + esc(c.friend || "—") + " · 清数据：" + esc(c.wipe || "—"));
+    if (c.n_ev) li.push("冷却中收了他 " + esc(c.n_ev) + " 句当证据");
+    if (c.end) li.push("结案：" + esc(c.end) + (c.closed ? "（" + esc(stamp(c.closed)) + "）" : ""));
+    const quotes = qs.length
+      ? "<div>被引用、代码核实过的原话：</div><ul>" + qs.map((q) => "<li>[#" + esc(q.n) + "] " + esc(stamp(q.t)) + " 「" + esc(q.text) + "」</li>").join("") + "</ul>"
+      : '<div class="muted">没有记下引用的原话（放过 / 没判成的不留原话；删过数据的抹掉了）。</div>';
+    const rts = rt.length
+      ? "<div>每次再审：</div><ul>" + rt.map((r) => "<li>第 " + esc(r.k || "?") + " 次（" + esc(stamp(r.t)) + "）：" +
+          (r.verdict ? "法官判 " + esc(r.verdict) + (r.kind ? "（" + esc(r.kind) + (r.reason ? "：" + esc(r.reason) : "") + "）" : (r.reason ? "（" + esc(r.reason) + "）" : "")) : "法官没判出来") +
+          " · 核实 " + esc(r.n_ok || 0) + " 句 → " + esc(r.result || "") + (r.why ? "（" + esc(r.why) + "）" : "") +
+          (r.friend ? " · 删好友：" + esc(r.friend) : "") + (r.wipe ? " · 清数据：" + esc(r.wipe) : "") +
+          (r.model ? " · 模型 " + esc(r.model) : "") + (r.ms ? " · 用时 " + esc(secs(r.ms)) : "") + "</li>").join("") + "</ul>"
+      : "";
+    const tools = c.ref ? '<div class="row">' + btn("forget", "删他的数据", c.ref, false, "先给你看会删多少，确认了才删") + "</div>" : "";
+    return '<details class="item" data-case="' + esc(c.id) + '"' + (S.open.has(String(c.id)) ? " open" : "") + "><summary>" + head + "</summary>" +
+      '<div class="detail"><ul>' + li.map((x) => "<li>" + x + "</li>").join("") + "</ul>" + quotes + rts + tools + "</div></details>";
+  }
+  function holdOf(b, e) {
+    const c = (b.cases || []).find((x) => x && x.id && x.id === e.case);
+    return c && c.state === "审理中";
+  }
+  function renderBlock(b, d) {
+    if (!b) return;
+    const cool = b.cooling || {}, blk = b.blocked || {}, cooled = b.cooled || {};
+    $("bi-on").textContent = b.enabled ? "开" : "关";
+    $("bi-model").textContent = b.model_file ? "开" : "关";
+    $("bi-scene").textContent = (b.group ? "群聊开" : "群聊关") + " / " + (b.private ? "私聊开" : "私聊关");
+    $("bi-trial").textContent = (b.retrial ? "再审开" : "再审关") + " / " + (b.second ? "二审开" : "二审关");
+    $("bi-judge").textContent = b.judge || "-";
+    $("bi-friend").textContent = MODE[b.friend_mode] || b.friend_mode || "-";
+    $("bi-wipe").textContent = MODE[b.wipe_mode] || b.wipe_mode || "-";
+    $("bi-cd").textContent = b.court_daily;
+    $("bi-dd").textContent = b.delete_daily;
+    $("bi-guard").textContent = b.guard ? "开" : "关";
+    $("bi-appeal").textContent = b.appeal ? "开" : "关";
+    $("bi-notify").textContent = b.notify ? "开" : "关";
+    $("bi-cooled").textContent = b.cooled_days ? b.cooled_days + " 天内有效" : "永远有效";
+    $("bi-cap").textContent = CAP[b.cap_action] || b.cap_action || "-";
+    $("bi-role").textContent = ROLE[b.group_role] || b.group_role || "-";
+    const st = b.selftest;
+    $("bi-selftest").textContent = st ? ("上次试判（" + ago(st.t) + "，法官 " + (st.judge || "-") + "）：" + ((st.summary || {}).line || "")) : "还没试判过：管理员发「/法庭 试判」（会花一点钱，先说明再确认）。";
+    const bro = $("b-broken");
+    if (b.broken) { bro.textContent = "拉黑庭的存档" + b.broken + "：这次只读不写（不立案）。修好或者删掉 block.json 再重载插件。"; bro.classList.remove("hide"); }
+    else bro.classList.add("hide");
+    $("b-cool-list").innerHTML = Object.entries(cool).map(([k, e]) => {
+      const hold = holdOf(b, e);
+      return personRow(k, e, '<span class="tag bad">' + (hold ? "审理中" : "冷却中") + "</span><span>" + esc(until(e.until)) + "</span><span>" + when(e.t) + "开始</span>" +
+        (e.by ? "<span>" + esc(e.by) + "立案</span>" : ""), [btn("unblock", "撤销", refOf(e, k), false, "先给你看会动哪些、会不会私聊告诉他，确认了才撤")]);
+    }).join("") || '<div class="empty">现在没有人在冷却。</div>';
+    $("b-block-list").innerHTML = Object.entries(blk).map(([k, e]) =>
+      personRow(k, e, "<span>" + when(e.t) + "起</span>" + (e.case ? "<span>案子 " + esc(e.case) + "</span>" : ""),
+        [btn("unblock", "撤销", refOf(e, k), false, "先给你看会动哪些、会不会私聊告诉他，确认了才撤")])).join("") ||
+      '<div class="empty">没有永久不理的人。</div>';
+    $("b-cooled-list").innerHTML = Object.entries(cooled).map(([k, e]) => {
+      const also = e.also ? "他还在" + e.also + "：「清掉」只清冷却过、不解除" + e.also + "，要解除用「撤销」" : "";
+      return personRow(k, e, "<span>冷却过 " + esc(e.n || 1) + " 次</span><span>最近一次 " + when(e.last) + "到期</span>" +
+        (e.expired ? '<span class="tag">已过期：再被立案从一审开始</span>' : "") + (e.also ? '<span class="tag bad">也在' + esc(e.also) + "</span>" : ""),
+        [btn("clear_cooled", "清掉", refOf(e, k), !!e.also, also || "只清「冷却过」：以后再被立案从一审开始；不解除永久不理 / 冷却，也不通知他"),
+          btn("unblock", "撤销", refOf(e, k), false, "解除名单、清掉冷却过，之前的线索和案子不再算；可能私聊告诉他")],
+        also ? esc(also) : "");
+    }).join("") || '<div class="empty">还没有冷却过的人。</div>';
+    $("b-cases").innerHTML = (b.cases || []).map((c) => caseHtml(c, b)).join("") || '<div class="empty">还没有案子。</div>';
+    $("b-tries").innerHTML = (b.tries || []).slice().reverse().map((x) => {
+      const kind = x.kind || "其他";
+      const cls = kind === "没立成" ? "bad" : (kind === "立案" || kind === "只冷却" ? "warn" : (kind === "撤销" || kind === "清掉" ? "ok" : ""));
+      const target = x.uid || x.name ? (x.name ? esc(x.name) + " " : "") + (x.uid ? "(" + esc(x.uid) + ")" : "（没认出是谁）") : "—";
+      return "<tr><td class=\"num\">" + when(x.t) + "</td><td>" + esc(x.by || "管理员") + "</td><td>" + target + "</td><td>" + esc(x.why || "") +
+        '</td><td><span class="tag ' + cls + '">' + esc(kind) + "</span>" + (x.why_not ? " " + esc(x.why_not) : "") +
+        '<div class="why">' + esc(x.res || "") + "</div></td></tr>";
+    }).join("") || '<tr><td colspan="5" class="muted">还没有立案记录。</td></tr>';
+    $("b-appeal-list").innerHTML = (b.appeals || []).map((a) =>
+      '<div class="item"><div class="meta">' + when(a.t) + who(a) + '<span class="tag">' + esc(a.src || "") + "</span>" +
+      (a.case ? "<span>案子 " + esc(a.case) + "</span>" : "") + (a.sent === 0 ? '<span class="tag warn">没私聊通知到管理员</span>' : "") + "</div>" +
+      '<div class="text">「' + esc(a.text || "（没写理由）") + "」</div>" + (a.state ? '<div class="why">当时：' + esc(a.state) + "</div>" : "") + "</div>").join("") ||
+      '<div class="empty">还没有人申诉。</div>';
+  }
+
+  // ───── 纠错庭 ─────
   function lessonHtml(x) {
     const fact = (x.kind || "事实") === "事实";
     const body = fact
       ? (x.when ? esc(x.when) + "：" : "") + "说「" + esc(x.wrong) + "」→ 对的是「" + esc(x.right || "（没写）") + "」"
       : esc(x.when) + "：要" + esc(x.right);
     const form = FIELDS.map(([k, lab]) => '<label><span>' + lab + '</span><input type="text" data-f="' + k + '" value="' + esc(x[k] || "") + '"></label>').join("");
+    const lock = S.d && S.d.masked && x.mask_edit;
     return '<div class="item' + (x.faded ? " faded" : "") + '" data-id="' + esc(x.id) + '"><div class="meta">' +
       '<span class="tag">' + esc(x.kind || "事实") + "</span>" + (x.faded ? '<span class="tag bad">已淡出</span>' : "") +
-      (x.private ? '<span class="tag">私聊里的</span>' : "") + "<span>" + ago(x.last || x.t) + "</span>" +
+      (x.private ? '<span class="tag">私聊里的</span>' : "") + "<span>" + when(x.last || x.t) + "</span>" +
       "<span>" + esc(x.n || 1) + " 次 · 给看过 " + esc(x.used || 0) + " 次</span>" +
       '<span class="who">' + esc(x.src || "") + "</span>" +
-      '<span class="right"><button data-op="edit">改</button><button class="danger" data-op="del">删</button></span></div>' +
+      '<span class="right"><button data-op="edit"' + (lock ? ' disabled title="这一条里有打了码的字：先打开「显示完整号码」再改（不然存回去的就是打码的字）"' : "") + ">改</button>" +
+      '<button class="danger" data-op="del">删</button></span></div>' +
       '<div class="text">' + body + "</div>" + (x.basis ? '<div class="why">依据：' + esc(x.basis) + "</div>" : "") +
-      '<div class="edit' + (editing === x.id ? " on" : "") + '">' + form +
-      '<div class="row"><button class="main" data-op="save">保存</button><button data-op="cancel">算了</button></div></div></div>';
+      '<div class="edit' + (S.editing === x.id ? " on" : "") + '">' + form +
+      '<div class="row"><button class="main" data-op="save">保存</button><button data-op="cancel">算了</button><span class="muted">只存改过的那几项</span></div></div></div>';
   }
-
-  function personRow(uid, e, extra, op, label) {
-    return '<div class="item"><div class="meta"><span class="who">' + esc(e.name || "（没有名字）") + " (" + esc(uid) + ")</span>" +
-      (e.where ? "<span>" + esc(e.where) + "</span>" : "") + extra +
-      '<span class="right"><button class="danger" data-uid="' + esc(uid) + '" data-op="' + op + '">' + label + "</button></span></div>" +
-      (e.why ? '<div class="why">原因：' + esc(e.why) + "</div>" : "") + "</div>";
+  function webHtml(w) {
+    if (!w) return "";
+    if (!w.q) return '<div class="why">上网查：没查（' + esc(w.why || "") + "）</div>";
+    const used = w.used ? "带上了 " + esc(w.n) + " 条" + (w.judge ? "（判断模型说：" + esc(w.judge) + "）" : "") +
+      ((w.top || []).length ? "：" + (w.top || []).map((t) => "「" + esc(t) + "」").join("") : "") : "没带上（" + esc(w.why || "") + "）";
+    return '<div class="why">上网查「' + esc(w.q) + "」→ " + used + (w.ms ? " · " + esc(w.ms) + " 毫秒" : "") + "</div>";
   }
-
-  function renderBlock(b) {
-    if (!b) return;
-    const cool = b.cooling || {}, blk = b.blocked || {}, cooled = b.cooled || {};
-    $("b-cooling").textContent = Object.keys(cool).length;
-    $("b-blocked").textContent = Object.keys(blk).length;
-    $("b-cooled").textContent = Object.keys(cooled).length;
-    $("b-appeals").textContent = (b.appeals || []).length;
-    $("b-msgs").textContent = (b.msglog || {}).msgs || 0;
-    $("bi-on").textContent = b.enabled ? "开" : "关";
-    $("bi-model").textContent = b.model_file ? "开" : "关";
-    $("bi-scene").textContent = (b.group ? "群聊开" : "群聊关") + " / " + (b.private ? "私聊开" : "私聊关");
-    $("bi-trial").textContent = (b.retrial ? "再审开" : "再审关") + " / " + (b.second ? "二审开" : "二审关");
-    $("bi-judge").textContent = b.judge || "-";
-    $("bi-friend").textContent = MODE[b.friend_mode] || b.friend_mode;
-    $("bi-wipe").textContent = MODE[b.wipe_mode] || b.wipe_mode;
-    $("bi-cd").textContent = b.court_daily;
-    $("bi-dd").textContent = b.delete_daily;
-    $("bi-guard").textContent = b.guard ? "开" : "关";
-    $("bi-appeal").textContent = b.appeal ? "开" : "关";
-    $("bi-notify").textContent = b.notify ? "开" : "关";
-    const st = b.selftest;
-    $("bi-selftest").textContent = st ? ("上次自检（" + ago(st.t) + "，法官 " + (st.judge || "-") + "）：" + ((st.summary || {}).line || "")) : "还没自检过：管理员发「/法庭 自检」（会花一点钱，先说明再确认）。";
-    const bro = $("b-broken");
-    if (b.broken) { bro.textContent = "拉黑庭的存档" + b.broken + "：这次只读不写（不立案）。修好或者删掉 block.json 再重载插件。"; bro.classList.remove("hide"); }
-    else bro.classList.add("hide");
-    $("b-cool-list").innerHTML = Object.entries(cool).map(([u, e]) =>
-      personRow(u, e, '<span class="tag bad">' + esc(until(e.until)) + "</span><span>" + ago(e.t) + "开始</span>" + (e.by ? "<span>" + esc(e.by) + "立案</span>" : ""), "unblock", "撤销")).join("") ||
-      '<div class="empty">现在没有人在冷却。</div>';
-    $("b-block-list").innerHTML = Object.entries(blk).map(([u, e]) =>
-      personRow(u, e, "<span>" + ago(e.t) + "起</span>" + (e.case ? "<span>案子 " + esc(e.case) + "</span>" : ""), "unblock", "撤销")).join("") ||
-      '<div class="empty">没有永久不理的人。</div>';
-    $("b-cooled-list").innerHTML = Object.entries(cooled).map(([u, e]) =>
-      personRow(u, {}, "<span>冷却过 " + esc(e.n || 1) + " 次</span><span>最近一次 " + ago(e.last) + "到期</span>", "unblock", "清掉")).join("") ||
-      '<div class="empty">还没有冷却过的人。</div>';
-    $("b-cases").innerHTML = (b.cases || []).map((c) => {
-      const rt = c.retrials || [];
-      const res = c.result || c.state || "";
-      const bad = ["删除", "冷却"].includes(res) || c.state === "冷却中";
-      return '<div class="item"><div class="meta"><span>' + ago(c.t) + "</span><span>" + esc(c.where || "") + '</span><span class="who">' +
-        esc(c.name || "") + " (" + esc(c.uid) + ")</span>" + '<span class="tag">' + esc(c.stage || "") + "</span>" +
-        '<span class="tag">' + esc(c.by || "机器人") + "立案</span>" + (c.verdict ? '<span class="tag">法官判 ' + esc(c.verdict) + "</span>" : "") +
-        '<span class="tag' + (bad ? " bad" : (res === "放过" ? " ok" : "")) + '">' + esc(res) + "</span>" +
-        (rt.length ? '<span class="tag">再审 ' + rt.length + " 次</span>" : "") + (c.n_ev ? "<span>冷却中收了 " + esc(c.n_ev) + " 句</span>" : "") +
-        (c.wiped ? '<span class="tag">删过数据</span>' : "") + "</div>" +
-        '<div class="text">原因：' + esc(c.why || "") + (c.reason ? " · 法官：" + esc(c.reason) : "") + "</div>" +
-        '<div class="why">核实 ' + esc(c.n_ok || 0) + " 句" + (c.result_why ? " · " + esc(c.result_why) : "") +
-        (c.friend ? " · 删好友：" + esc(c.friend) : "") + (c.wipe ? " · 清数据：" + esc(c.wipe) : "") +
-        (rt.length ? " · 再审：" + rt.map((r) => esc(r.result) + (r.why ? "（" + esc(r.why) + "）" : "")).join("；") : "") + "</div></div>";
-    }).join("") || '<div class="empty">还没有案子。</div>';
-    $("b-appeal-list").innerHTML = (b.appeals || []).map((a) =>
-      '<div class="item"><div class="meta"><span>' + ago(a.t) + '</span><span class="who">' + esc(a.name || "") + " (" + esc(a.uid) + ")</span>" +
-      '<span class="tag">' + esc(a.src || "") + "</span>" + (a.case ? "<span>案子 " + esc(a.case) + "</span>" : "") + "</div>" +
-      '<div class="text">「' + esc(a.text || "（没写理由）") + "」</div>" + (a.state ? '<div class="why">当时：' + esc(a.state) + "</div>" : "") + "</div>").join("") ||
-      '<div class="empty">还没有人申诉。</div>';
-  }
-
-  function render(d) {
-    if (!d) return;
-    last = d;
-    renderBlock(d.block);
+  function renderFix(d) {
     const t = d.today || {}, c = d.counts || {};
     $("n-cases").textContent = t.cases || 0;
     $("n-rejected").textContent = t.rejected || 0;
@@ -257,15 +513,15 @@
     else ww.classList.add("hide");
     const lv = d.lessons || {};
     $("i-fade").textContent = lv.lesson_days == null ? "-" : lv.lesson_days;
-    if (!editing) {
+    if (!S.editing) {
       $("lessons").innerHTML = (lv.lessons || []).map(lessonHtml).join("") ||
         '<div class="empty">还没有教训。有人指出它说错了、核对下来它确实错了，就会记一条。</div>';
     }
     $("cases").innerHTML = (d.cases || []).map((r) => {
       const ck = r.check || null;
       const res = ck ? (ck.real ? ("核对：" + esc(ck.verdict) + (ck.right ? "，对的是「" + esc(ck.right) + "」" : "")) : "核对：不算纠正") : "没核对";
-      return '<div class="item"><div class="meta"><span>' + ago(r.t) + "</span><span>" + esc(r.where || "") + "</span>" +
-        '<span class="who">' + esc(r.name || "") + (r.admin ? "（管理员）" : "") + "</span>" +
+      return '<div class="item"><div class="meta">' + when(r.t) + "<span>" + esc(r.where || "") + "</span>" +
+        who(r) + (r.admin ? "<span>（管理员）</span>" : "") +
         '<span class="tag">' + esc(r.kind || "") + "</span>" + '<span class="tag">' + esc(r.inst || "") + "</span>" +
         (ck && ck.real && ck.verdict === "错了" ? '<span class="tag bad">确实错了</span>' : "") +
         (ck && ck.real && ck.verdict === "没错" ? '<span class="tag ok">没说错</span>' : "") +
@@ -275,110 +531,293 @@
         webHtml(r.web) + "</div>";
     }).join("") || '<div class="empty">最近没有人说它说错了。</div>';
     $("live").innerHTML = (d.live || []).map((r) =>
-      '<div class="item"><div class="meta"><span>' + esc(r.where || "") + '</span><span class="who">' + esc(r.name || r.uid) + "</span>" +
+      '<div class="item"><div class="meta"><span>' + esc(r.where || "") + "</span>" + who(r) +
       "<span>没过 " + esc(r.fails) + " 次</span>" + (r.con ? '<span class="tag">' + esc(r.con) + "</span>" : "") +
       (r.stop_left ? '<span class="tag bad">停着，还有 ' + Math.ceil(r.stop_left / 60) + " 分钟</span>" : "") +
-      '<span class="right"><button data-conv="' + esc(r.conv) + '" data-uid="' + esc(r.uid) + '" data-op="clear">解除</button></span></div>' +
+      '<span class="right"><button data-op="clear" data-ref="' + esc(r.ref || "") + '" data-cref="' + esc(r.cref || "") + '">解除</button></span></div>' +
       '<div class="text">最后一次：' + esc(r.last || "") + "</div></div>").join("") ||
       '<div class="empty">现在没有在纠错的（验证程序判它没过才会有）。</div>';
     $("events").innerHTML = (d.events || []).map((e) =>
-      '<div class="item"><div class="meta"><span>' + ago(e.t) + "</span><span>" + esc(e.where || "") + '</span><span class="who">' +
-      esc(e.name || e.uid) + '</span><span class="tag">' + esc(e.kind) + '</span></div><div class="text">' + esc(e.text) + "</div></div>").join("");
+      '<div class="item"><div class="meta">' + when(e.t) + "<span>" + esc(e.where || "") + "</span>" + who(e) +
+      '<span class="tag">' + esc(e.kind) + '</span></div><div class="text">' + esc(e.text) + "</div></div>").join("");
+  }
+  function renderAudit(rows) {
+    $("audit").innerHTML = (rows || []).map((a) =>
+      '<div class="item"><div class="meta">' + when(a.t) + "<span>" + esc(a.who || "") + "</span><span>" + esc(a.where || "面板") + "</span></div>" +
+      '<div class="text">' + esc(a.what || "") + "</div></div>").join("") || '<div class="empty">还没在面板上做过什么。</div>';
+  }
+  function renderHelp(rows) {
+    $("help-rows").innerHTML = (rows || []).map((x) =>
+      "<tr><td>" + esc(x.symptom) + "</td><td>" + esc(x.look) + "</td><td>" + esc(x.fix) + "</td></tr>").join("") ||
+      '<tr><td colspan="3" class="muted">没读到。</td></tr>';
   }
 
-  function webHtml(w) {
-    if (!w) return "";
-    if (!w.q) return '<div class="why">上网查：没查（' + esc(w.why || "") + "）</div>";
-    const used = w.used ? "带上了 " + esc(w.n) + " 条" + (w.judge ? "（判断模型说：" + esc(w.judge) + "）" : "") +
-      ((w.top || []).length ? "：" + (w.top || []).map((t) => "「" + esc(t) + "」").join("") : "") : "没带上（" + esc(w.why || "") + "）";
-    return '<div class="why">上网查「' + esc(w.q) + "」→ " + used + (w.ms ? " · " + esc(w.ms) + " 毫秒" : "") + "</div>";
+  // ───── 花费 ─────
+  function tokCell(b, row) {
+    if (!row.tokens) return "—（" + esc(row.note || "按次收费、没有 token") + "）";
+    if (!(b.in || b.hit || b.out)) return b.calls ? "—（只记次数，拿不到 token 数）" : "0";
+    return fmtN(b.in) + " / " + fmtN(b.hit) + " / " + fmtN(b.out) + (b.nou ? "（" + esc(b.nou) + " 次拿不到 token 数）" : "");
+  }
+  function sumCell(b, cost, row) {
+    return esc(b.calls) + " 次" + (row.tokens && (b.in || b.hit || b.out) ? " · " + fmtN((b.in || 0) + (b.hit || 0) + (b.out || 0)) + " token" : "") +
+      (cost != null ? " · " + usd(cost) : "") + (b.fail ? " · 失败 " + esc(b.fail) : "");
+  }
+  function renderSpend(v) {
+    S.sp = v || S.sp;
+    v = S.sp;
+    if (!v) return;
+    $("sp-line").textContent = v.line || "";
+    $("sp-note").textContent = (v.note || "") + (v.default_none ? "。" + v.default_none : "") + "（按 " + (v.tz || "AstrBot 的时区") + " 分天，今天是 " + (v.day || "-") + "）";
+    $("sp-price").textContent = v.price_where ? "价格（美元 / 百万 token，只用来折算钱）在：" + v.price_where : "";
+    $("sp-rows").innerHTML = (v.uses || []).map((r) => {
+      const t = r.today || {}, u = r.usd || {};
+      const lim = r.limit == null ? "不限" : (Number(r.limit) > 0 ? r.limit : "0（不调）");
+      const brk = r.breaker_until && r.breaker_until > nowS() ? '<span class="tag bad">熔断到 ' + esc(stamp(r.breaker_until).slice(6)) + "</span>" : "";
+      return "<tr><td><b>" + esc(r.use) + "</b>" + (r.on ? "" : ' <span class="tag">关着</span>') + (r.how ? '<div class="why">' + esc(r.how) + "</div>" : "") + "</td>" +
+        "<td>" + esc(r.model_text || r.model || "—") + (r.chat_model ? '<div class="why">没单独选：往往最贵</div>' : "") + "</td>" +
+        '<td class="num">' + esc(t.calls || 0) + " / " + esc(lim) + "</td>" +
+        "<td>" + tokCell(t, r) + "</td>" +
+        '<td class="num">' + (r.tokens ? usd(u.today) : "—") + "</td>" +
+        "<td>" + sumCell(r.d7 || {}, r.tokens ? u.d7 : null, r) + "</td>" +
+        "<td>" + sumCell(r.d30 || {}, r.tokens ? u.d30 : null, r) + "</td>" +
+        "<td>" + esc(t.fail || 0) + " 次（不扣次数）" + (r.fails_in_row ? " · 连着失败 " + esc(r.fails_in_row) + " 次" : "") + " " + brk + "</td></tr>" +
+        '<tr class="sub"><td colspan="8">到上限以后：' + esc(r.after || "") + (r.where ? " · 上限在：" + esc(r.where) : "") + "</td></tr>";
+    }).join("") || '<tr><td colspan="8" class="muted">还没有数。</td></tr>';
   }
 
-  function say(m) { $("msg").textContent = m || ""; if (m) setTimeout(() => { if ($("msg").textContent === m) $("msg").textContent = ""; }, 6000); }
+  // ───── 总的 ─────
+  function render(d) {
+    if (!d || !d.block) return;
+    S.d = d;
+    if (typeof d.now === "number") S.skew = d.now - Date.now() / 1000;
+    renderTop(d);
+    renderCards(d.cards);
+    if (!S.ck && d.checkup) renderCk(d.checkup);
+    renderBlock(d.block, d);
+    renderFix(d);
+    renderAudit(d.audit);
+    renderHelp(d.troubles);
+  }
+  function say(m) { $("msg").textContent = m || ""; if (m) setTimeout(() => { if ($("msg").textContent === m) $("msg").textContent = ""; }, 8000); }
+  function oops(prefix, e) { $("err").textContent = prefix + (e && e.message ? e.message : String(e || "")); }
 
   async function load() {
-    try { render(await api.apiGet("state")); $("err").textContent = ""; }
-    catch (e) { $("err").textContent = "读不到插件状态：" + (e && e.message ? e.message : e); }
+    if (!S.api) return;
+    if (S.busyLoad) { S.again = true; return; }  // 正在读：读完再读一次（刚打开 / 关掉「显示完整号码」不用等下一轮）
+    S.busyLoad = true;
+    try {
+      const full = S.full;
+      const params = full ? (S.opening ? { full: 1, open: 1 } : { full: 1 }) : {};
+      const d = await S.api.apiGet("state", params);
+      if (full) S.opening = false;
+      if (full === S.full) { render(d); S.at = Date.now(); }
+      $("err").textContent = "";
+    } catch (e) {
+      oops("读不到插件状态：", e);
+    } finally {
+      S.busyLoad = false;
+      if (S.again) { S.again = false; load(); }
+    }
+  }
+  async function loadCk(force) {
+    if (!S.api) return;
+    try { renderCk(await S.api.apiGet("doctor", force ? { force: 1 } : {})); }
+    catch (e) { if (force) oops("体检没跑完：", e); }
+  }
+  async function loadSpend() {
+    if (!S.api) return;
+    try { renderSpend(await S.api.apiGet("spend", {})); }
+    catch (e) { oops("读不到花费：", e); }
   }
 
-  async function act(body, btn) {
-    if (!api) return null;
-    if (btn) btn.disabled = true;
+  // ───── 确认框（插件页在 sandbox 里、没有 allow-modals：window.confirm 直接返回 false，只能自己画）─────
+  function ask(o) {
+    return new Promise((resolve) => {
+      const box = $("dlg");
+      let left = Number(o.sec || 0), timer = null;
+      $("dlg-t").textContent = o.title || "确定吗？";
+      $("dlg-l").innerHTML = (o.lines || []).map((x) => "<li>" + esc(x) + "</li>").join("");
+      $("dlg-ok").textContent = o.ok || "确认";
+      $("dlg-ok").disabled = false;
+      $("dlg-ok").classList.toggle("danger", o.danger !== false);
+      const tick = () => {
+        if (!left) { $("dlg-n").textContent = o.note || ""; return; }
+        $("dlg-n").textContent = "确认码 " + left + " 秒内有效（过了要重点一次）。" + (o.note || "");
+        if (left <= 0) { $("dlg-ok").disabled = true; }
+      };
+      const done = (v) => {
+        if (timer) clearInterval(timer);
+        box.classList.add("hide");
+        document.removeEventListener("keydown", key);
+        S.dlg = null;
+        resolve(v);
+      };
+      const key = (ev) => { if (ev.key === "Escape") done(false); };
+      $("dlg-ok").onclick = () => done(true);
+      $("dlg-no").onclick = () => done(false);
+      document.addEventListener("keydown", key);
+      if (left) timer = setInterval(() => { left -= 1; if (left <= 0) { left = 0; $("dlg-n").textContent = "确认码过期了：点「算了」，再点一次按钮。"; $("dlg-ok").disabled = true; clearInterval(timer); timer = null; } else tick(); }, 1000);
+      S.dlg = o;
+      box.classList.remove("hide");
+      tick();
+      $("dlg-no").focus();
+    });
+  }
+  async function act(body, el) {
+    if (!S.api) return null;
+    if (el) el.disabled = true;
     try {
-      const d = await api.apiPost("action", body);
+      const d = await S.api.apiPost("action", Object.assign({}, body, S.full ? { full: 1 } : {}));
       $("err").textContent = "";
-      say(d && d.msg);
       return d;
     } catch (e) {
-      $("err").textContent = "没成功：" + (e && e.message ? e.message : e);
+      oops("没成功：", e);
       return null;
     } finally {
-      if (btn) btn.disabled = false;
+      if (el) el.disabled = false;
+    }
+  }
+  function applied(d) {
+    if (!d) return;
+    if (d.block) { render(d); S.at = Date.now(); }
+    say(d.msg);
+  }
+  async function confirmAct(body, el) {
+    const d = await act(body, el);
+    if (!d) return;
+    if (!d.confirm) { applied(d); return; }
+    const c = d.confirm;
+    const ok = await ask({ title: c.title, lines: c.lines, ok: c.ok, sec: c.sec || 60 });
+    if (!ok) { say("算了：什么都没动。"); return; }
+    applied(await act(Object.assign({}, body, { code: c.code }), el));
+  }
+  function busy() {
+    const a = document.activeElement;
+    return !!(S.editing || S.dlg || (a && a.tagName === "INPUT" && a.type === "text"));
+  }
+
+  // ───── 「显示完整号码」：不存、5 分钟自动关 ─────
+  function fullOff() {
+    S.full = false; S.fullUntil = 0; $("full").checked = false;
+    $("fullbar").classList.add("hide");
+  }
+  $("full").addEventListener("change", (ev) => {
+    if (ev.target.checked) {
+      S.full = true; S.opening = true; S.fullUntil = Date.now() + S.fullSec * 1000;
+      $("fullbar").classList.remove("hide");
+    } else fullOff();
+    load();
+  });
+  function tick() {
+    if (S.at) {
+      const s = Math.floor((Date.now() - S.at) / 1000);
+      $("upd").textContent = s < 5 ? "刚更新" : s + " 秒前更新" + (document.visibilityState !== "visible" ? "（页面不在前台：暂停）" : (busy() ? "（正在操作：暂停刷新）" : ""));
+    }
+    if (S.full) {
+      const left = Math.max(0, Math.ceil((S.fullUntil - Date.now()) / 1000));
+      $("fullleft").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      if (left <= 0) { fullOff(); load(); say("完整号码已经自动关了。"); }
     }
   }
 
+  // ───── 标签页（不记上次停在哪：插件页用不了浏览器存储，刷新回到「拉黑庭」）─────
   function tab(which) {
-    $("tab-block").classList.toggle("on", which === "block");
-    $("tab-fix").classList.toggle("on", which === "fix");
-    $("sec-block").classList.toggle("hide", which !== "block");
-    $("sec-fix").classList.toggle("hide", which !== "fix");
+    S.tab = which;
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === which));
+    ["ck", "block", "fix", "spend", "help"].forEach((k) => $("sec-" + k).classList.toggle("hide", k !== which));
+    $("sec-forget").classList.toggle("hide", !(which === "block" || which === "fix"));
+    if (which === "spend") loadSpend();
+    if (which === "ck" && !S.ck) loadCk(false);
   }
-  $("tab-block").addEventListener("click", () => tab("block"));
-  $("tab-fix").addEventListener("click", () => tab("fix"));
+  $("tabs").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-tab]"); if (b) tab(b.dataset.tab); });
+  $("ckbar").addEventListener("click", () => tab("ck"));
+  $("ckbar").addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); tab("ck"); } });
+  $("ck-redo").addEventListener("click", async (ev) => {
+    const el = ev.currentTarget;
+    el.disabled = true;
+    try { await loadCk(true); } finally { el.disabled = false; }
+  });
 
+  // 案子展开 / 收起：记在内存里（每 15 秒重画时照旧开着）
+  $("b-cases").addEventListener("toggle", (ev) => {
+    const el = ev.target;
+    if (!el || !el.dataset || !el.dataset.case) return;
+    if (el.open) S.open.add(el.dataset.case); else S.open.delete(el.dataset.case);
+  }, true);
+
+  // 拉黑庭的按钮：撤销（预览 + 确认码）/ 清掉（只清冷却过，问一句就清）/ 删他的数据（预览 + 确认码）
   $("sec-block").addEventListener("click", async (ev) => {
-    const b = ev.target.closest("button[data-op=unblock]");
-    if (!b) return;
-    if (!confirm((b.textContent === "清掉" ? "清掉 " : "撤销 ") + b.dataset.uid + "？之前的线索、案子不再算。")) return;
-    const d = await act({ m: "unblock", uid: b.dataset.uid }, b);
-    if (d) render(d);
+    const b = ev.target.closest("button[data-op]");
+    if (!b || b.disabled) return;
+    const op = b.dataset.op, ref = b.dataset.ref;
+    if (op === "clear_cooled") {
+      const ok = await ask({ title: "清掉他的「冷却过」？", lines: ["只清「冷却过」：以后再被立案从一审开始", "不解除永久不理 / 冷却，不记撤销，也不通知他", "要解除名单请用「撤销」"], ok: "清掉", danger: false });
+      if (!ok) return;
+      applied(await act({ m: "clear_cooled", ref: ref }, b));
+      return;
+    }
+    if (op === "unblock" || op === "forget") await confirmAct({ op: op, ref: ref }, b);
   });
 
   $("lessons").addEventListener("click", async (ev) => {
     const b = ev.target.closest("button[data-op]");
-    if (!b) return;
+    if (!b || b.disabled) return;
     const item = b.closest(".item");
     const id = item && item.dataset.id;
     const op = b.dataset.op;
-    if (op === "edit") { editing = id; item.querySelector(".edit").classList.add("on"); return; }
-    if (op === "cancel") { editing = null; render(last); return; }
-    if (op === "del") {
-      if (!confirm("删掉这条教训？")) return;
-      const d = await act({ m: "del", id: id }, b);
-      if (d) { editing = null; render(d); }
-      return;
-    }
+    if (op === "edit") { S.editing = id; item.querySelector(".edit").classList.add("on"); return; }
+    if (op === "cancel") { S.editing = null; render(S.d); return; }
+    if (op === "del") { await confirmAct({ op: "del", id: id }, b); return; }
     if (op === "save") {
       const fields = {};
-      item.querySelectorAll("input[data-f]").forEach((i) => { fields[i.dataset.f] = i.value; });
-      const d = await act({ m: "edit", id: id, fields: fields }, b);
-      if (d) { editing = null; render(d); }
+      item.querySelectorAll("input[data-f]").forEach((i) => { if (i.value !== i.defaultValue) fields[i.dataset.f] = i.value; });
+      if (!Object.keys(fields).length) { S.editing = null; render(S.d); say("没改什么。"); return; }
+      const d = await act({ op: "edit", id: id, fields: fields }, b);
+      if (d) { S.editing = null; applied(d); }
     }
   });
 
   $("live").addEventListener("click", async (ev) => {
     const b = ev.target.closest("button[data-op=clear]");
     if (!b) return;
-    const d = await act({ m: "clear", conv: b.dataset.conv, uid: b.dataset.uid }, b);
-    if (d) render(d);
+    applied(await act({ op: "clear", ref: b.dataset.ref, cref: b.dataset.cref }, b));
   });
 
   $("forget-go").addEventListener("click", async (ev) => {
-    const qq = ($("forget-qq").value || "").replace(/\D/g, "");
-    if (!qq) { $("err").textContent = "先填 QQ 号。"; return; }
-    if (!confirm("删掉 " + qq + " 的数据？删了找不回来。")) return;
-    const d = await act({ m: "forget", uid: qq }, ev.currentTarget);
-    if (d) { $("forget-qq").value = ""; render(d); }
+    const raw = ($("forget-qq").value || "").trim();
+    if (!raw) { $("err").textContent = "先填 QQ 号或者 人#编码。"; return; }
+    const el = ev.currentTarget;
+    const d = await act({ op: "forget", uid: raw }, el);
+    if (!d) return;
+    if (!d.confirm) { applied(d); return; }
+    const c = d.confirm;
+    const ok = await ask({ title: c.title, lines: c.lines, ok: c.ok, sec: c.sec || 60 });
+    if (!ok) { say("算了：什么都没删。"); return; }
+    const r = await act({ op: "forget", uid: raw, code: c.code }, el);
+    if (r) { $("forget-qq").value = ""; applied(r); }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !busy() && Date.now() - S.at > POLL_MS) load();
   });
 
   async function start() {
-    for (let i = 0; i < 50 && !window.AstrBotPluginView; i++) await new Promise((r) => setTimeout(r, 100));
-    api = window.AstrBotPluginView;
-    if (!api) { $("err").textContent = "这个页面要在 AstrBot 的插件页面里打开。"; return; }
-    await api.ready();
+    for (let i = 0; i < 50 && !(window.AstrBotPluginView || window.AstrBotPluginPage); i++) await sleep(100);
+    S.api = window.AstrBotPluginView || window.AstrBotPluginPage || null;
+    if (!S.api) { $("err").textContent = "这个页面要在 AstrBot 的插件页面里打开。"; return; }
+    try { await Promise.race([S.api.ready(), sleep(5000)]); } catch (e) { /* 拿不到上下文也照样读 */ }
     await load();
-    setInterval(() => { if (!editing) load(); }, 15000);
+    loadCk(false);
+    setInterval(tick, 1000);
+    setInterval(() => {
+      if (document.visibilityState !== "visible" || busy()) return;
+      S.polls += 1;
+      load();
+      if (S.polls % 4 === 0) loadCk(false);
+      if (S.tab === "spend") loadSpend();
+    }, POLL_MS);
   }
+  tab("block");
   window.addEventListener("load", start);
 })();
 </script>

@@ -1,0 +1,14 @@
+{
+  "views": {
+    "panel": {
+      "title": "法庭面板",
+      "description": "体检、拉黑庭、纠错庭、花费、哪里不对"
+    }
+  },
+  "pages": {
+    "panel": {
+      "title": "法庭面板",
+      "description": "体检、拉黑庭、纠错庭、花费、哪里不对"
+    }
+  }
+}

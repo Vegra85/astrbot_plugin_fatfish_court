@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# 插件市场的下载包（GitHub 按 git archive 打的 zip）里不带这些：单测和端到端、CI、文档截图
+tests/ export-ignore
+.github/ export-ignore
+docs/ export-ignore

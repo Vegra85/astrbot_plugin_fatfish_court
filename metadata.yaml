@@ -1,8 +1,8 @@
 name: astrbot_plugin_fatfish_court
 display_name: 鱼力max · 法庭
-desc: 先审再判：有人说机器人错了先核对再认，有人越红线法官看原话判，判了才冷却，能申诉。（原「大肥鱼 · 法庭」）细节和配置见 README。
+desc: 机器人不再一句气话就拉黑人、被人一说就乱认错：想不理谁只能立案，法官看他本人的原话判、代码逐条核对，判了才冷却，被罚的人能申诉；有人说它错了，先核对再认，真错了记教训、不再犯。装上就能用，只建议填一下「通知谁」（你的 QQ），再给法官和核对各选一个模型；删好友、清数据默认只提醒，额外的模型调用每天有上限、失败的不扣。和鱼力max 其他插件一起装会自动分工让路。（原「大肥鱼 · 法庭」）
 short_desc: 先审再判：不乱拉黑、不乱认错，判了才冷却，能申诉
-version: v0.3.2
+version: v0.4.0
 author: Vegra85
 repo: https://github.com/Vegra85/astrbot_plugin_fatfish_court
 license: MIT
@@ -10,11 +10,12 @@ astrbot_version: ">=4.29,<5"
 support_platforms:
   - aiocqhttp
 social_link: https://github.com/Vegra85
-category: 工具
+category: ai_context
 tags:
   - 鱼力max
   - 大肥鱼
   - DeepSeek
-  - 纠错
   - 拉黑
+  - 黑名单
+  - 纠错
   - 申诉

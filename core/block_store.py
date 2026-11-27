@@ -5,7 +5,8 @@
   blocked  {QQ: {t, name, why, conv, cites, case, by}}     永久不理的人（删除判下来的）
   cool     {QQ: {t, until, why, conv, name, case, by}}     冷却中的人（立案的占位也记在这：until = 占位到几点）
   cases    [案子]                                         审理中 / 冷却中 / 结案；冷却中的案子下面收证据 ev
-  cooled   {QQ: {t 第一次, last 最近一次冷却到几点, case, n}}  冷却过的人（冷却到点才算；不按 keep_days 过期）
+  cooled   {QQ: {t 第一次, last 最近一次冷却到几点, case, n}}  冷却过的人（冷却到点才算；不按 keep_days 过期；
+           v0.4.0：最近一次冷却到点超过 cooled_days 天 → 当没冷却过（再被立案从一审开始），记录照留、名单 / 面板标「已过期」）
   pardons  {QQ: 撤销的时间}                                管理员撤销（之前的线索、案子不再算）
   marks    {QQ: [线索]}                                   代码抓的线索（冒充管理员）：只给法官当线索，不算任何门槛
   deletes  [删除的记录]                                    判删除执行的每一次（删好友 / 清数据 本来会 / 真做了）—— 每天的上限数它
@@ -16,19 +17,35 @@
   pending  {QQ:日期: {...}}                               真删好友进行中（幂等：同一个人同一天只调一次）
   told     {事:时间}                                      v0.2.0 告诉过他的系统消息（判了什么 / 冷却到点 / 撤销了；同一件事只说一次）
   冷却 / 永久不理那一项里的 found：这段时间他找过机器人几次（私聊的 p、群里冲它说的 g；只记次数、不存原话）
-文件读坏了：只读不写（不然从空表开始写回 = 名单、冷却全没了）—— 拉黑庭这时不立案，日志里写清楚。
+文件读坏了：只读不写（不然从空表开始写回 = 名单、冷却全没了）—— 拉黑庭这时不立案，日志里写清楚；原文件一个字都不动（不改名、不拿备份顶上）。
+v0.4.0（统一做法一.5 状态落盘）：写盘换成 fishkit 的 atomic_write_json（临时文件 + fsync + os.replace；每天第一次写之前把旧文件备份成
+  backups/block.bak-年月日.json，留 3 份），每次改动照旧立刻写（真删好友「进行中」要先落盘再调接口），不合并写；
+  日期、钟点（day_of / md / 案号）跟 core/clock.py 走（外壳设成 AstrBot 的时区；没设 = 本机时间）。
+v0.4.0 批 5（拉黑庭稳健性）：
+  「冷却过」有有效期（court-C1）：cooled_days 天（默认 60，0 = 永远有效）；过期的当没冷却过，记录留着、cooled_list 标 expired
+  「清掉」只清冷却过（court-09）：clear_cooled 只删 cooled 那一项 —— 不记赦免、不动案子和证据、不发通知；
+    他还在永久不理 / 冷却中 / 审理中 → 不清、说原因（要解除用 /法庭 撤销）；cooled_list 里也在别的名单上的标 also
+  删数据不按名字的那条路（court-10）：forget(uid, names=()) 名字是空的 → 只动他自己那几条，别人的记录一个字都不改
+v0.4.0 批 6（申诉 / 通知闭环）：申诉那一条多一个 sent（私聊通知到管理员了没有：1 / 0；老记录没有 = 当通知到了）；
+  told 里多几种：miss:case:案号:结果（判决那条私聊试过、没发到他手里）、ghint:…（群里一次性提示过了）、ghg:群编码:…（每个群每小时几条）、
+  status:QQ（空的「/申诉」回过他现在的情况）；told_count 数某一种最近几条
 
 核对引用 verify、封顶 trial_caps 照作者自己的机器人 v1.17.13：只往轻里压，不往重里加。
 """
 
 import copy
 import json
-import os
 import re
 import time
 import uuid
 from pathlib import Path
 
+try:  # 插件里：core 是插件包的子包；单测把 core 当顶层包导入（from core import block_store），相对导入走不通 → 直接导入
+    from .. import fishkit as fk
+except ImportError:
+    import fishkit as fk
+
+from . import clock as ck
 from .block_judge import STAGE1, STAGE2, STAGE_RE, STAGE_VERDICTS, TAG_NOT, TAG_OWN
 
 DEFAULTS = {
@@ -42,10 +59,12 @@ DEFAULTS = {
     "second_min": 2,  # 二审判删除：这次卷宗里核实过的至少几句
     # （11-10 v0.3.1 审查 VP1-2：一阵连发约 6 分钟就从没前科到永久不理）不可逆的那一档（永久不理 / 删好友）另加两个门槛；不够的只冷却
     "delete_min_total": 3,  # 判删除：前后核实过的话一共至少几句（再审：立案时的 + 通知之后的；二审：上次冷却那个案子的 + 这次的）
-    "delete_min_days": 2,  # 判删除：这些话至少分布在几天（本地时间，一天从凌晨 DAY_START_HOUR 点算）
+    "delete_min_days": 2,  # 判删除：这些话至少分布在几天（按 AstrBot 配的时区，一天从凌晨 DAY_START_HOUR 点算）
     "delete_daily": 1,  # 每天最多判几个删除（超了只冷却）
-    "court_daily": 10,  # 每天最多开几次庭（超了只冷却、不开庭）
+    "court_daily": 10,  # 每天最多开几次庭（超了怎么办看外壳传给 flow.file 的 cap：不立案 / 只冷却）
     "appeal_days": 7,  # 同一个人几天里最多转一次申诉
+    # v0.4.0 批 5（court-C1）：「冷却过」算几天 —— 最近一次冷却到点超过这么多天 → 再被立案从一审开始（记录照留、标已过期）；0 = 永远有效
+    "cooled_days": 60,
 }
 LIGHT = {STAGE1: "放过", STAGE_RE: "不动", STAGE2: "保留"}
 DAY_START_HOUR = 3  # （v0.3.1）判删除数「分布在几天」时一天从凌晨几点算：半夜连着说的（23:58 一句、00:03 两句）算同一天，不算跨了天
@@ -78,14 +97,13 @@ def _clip(t, n=40):
 
 
 def day_of(t=None):
-    return time.strftime(
-        "%Y-%m-%d", time.localtime(float(t if t is not None else time.time()))
-    )
+    """哪天（「2026-11-27」，跟 core/clock.py 的时区走）"""
+    return ck.day_of(float(t if t is not None else time.time()))
 
 
 def md(t, fmt="%m-%d %H:%M"):
     try:
-        return time.strftime(fmt, time.localtime(float(t or 0))) if t else ""
+        return ck.fmt(fmt, float(t or 0)) if t else ""
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 
@@ -152,25 +170,20 @@ class BlockStore:
         except ValueError as e:
             self.broken = "读坏了（不是能用的 JSON）"
             self.warn(
-                f"拉黑庭的存档 {self.path.name} 读坏了：原文件没动、这次只读不写（拉黑庭不立案），修好或者删掉它再重载插件：{e!r}"[
-                    :240
-                ]
+                f"拉黑庭的存档 {self.path.name} 读坏了：原文件没动、这次只读不写（拉黑庭不立案），"
+                f"修好它、删掉它或者换成 backups/ 里前几天的备份，再重载插件：{e!r}"[:240]
             )
             return
         self.d, self.broken = self._fill(d), ""
 
     def save(self):
+        """每次改动立刻写（v0.4.0：fishkit 原子写 + fsync + 每天一份 .bak）；读坏了的 → 不写（原文件不动）→ 写成没有"""
         if self.broken:
             return False
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.d, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.path)
+        if fk.atomic_write_json(self.path, self.d, clock=ck.FK):
             return True
-        except OSError as e:
-            self.warn(f"拉黑庭的存档写不进去：{e!r}"[:200])
-            return False
+        self.warn("拉黑庭的存档写不进去（这次的改动还在内存里，下一次改动再写）")
+        return False
 
     def ok(self):
         """能写吗（读坏了 → False）"""
@@ -563,11 +576,7 @@ class BlockStore:
 
     # ───────── 案子 ─────────
     def new_cid(self, now=None):
-        return (
-            time.strftime("%m%d-%H%M", time.localtime(self._now(now)))
-            + "-"
-            + uuid.uuid4().hex[:4]
-        )
+        return ck.fmt("%m%d-%H%M", self._now(now)) + "-" + uuid.uuid4().hex[:4]
 
     def _case(self, cid):
         return next(
@@ -614,9 +623,11 @@ class BlockStore:
         evok=False,
         cid="",
         by="机器人",
+        protect="",
     ):
         """立案（状态「审理中」）→ 案号；写不进去 → \"\"
-        evok：冷却中收不收证据、再不再审（他不在白名单里、再审开着）"""
+        evok：冷却中收不收证据、再不再审（他不在白名单里、再审开着）
+        protect（v0.4.0 court-C6）：外壳查到的保护原因（「是这个群的群主」）—— 记在案子上给管理员看（空 = 不记）"""
         if not self.ok():
             return ""
         now = self._now(now)
@@ -635,6 +646,8 @@ class BlockStore:
         }
         if evok:
             rec["evok"] = True
+        if protect:
+            rec["protect"] = _clip(protect, 40)
         self._sweep(now)
         self.d["cases"].append(rec)
         keep = now - self.f("keep_days") * 86400
@@ -727,8 +740,22 @@ class BlockStore:
         }
         return self.save()
 
+    def cooled_days(self):
+        """「冷却过」算几天（v0.4.0 court-C1）：0 = 永远有效"""
+        return max(0, int(self.f("cooled_days")))
+
+    def cooled_expired(self, e, now=None):
+        """这一项「冷却过」过期了吗：最近一次冷却到点（last）超过 cooled_days 天（cooled_days 是 0 → 永远不过期）"""
+        days = self.cooled_days()
+        try:
+            last = float((e or {}).get("last") or 0)
+        except (TypeError, ValueError, AttributeError):
+            return False
+        return bool(days and last and self._now(now) - last > days * 86400)
+
     def cooled_of(self, uid, now=None):
-        """他算不算「冷却过」：冷却已经到点了（last ≤ 现在）、在最近一次撤销之后 → 那一项 / None"""
+        """他算不算「冷却过」：冷却已经到点了（last ≤ 现在）、在最近一次撤销之后、
+        v0.4.0：到点还没满 cooled_days 天（过期了 → 当没冷却过：再被立案从一审开始；记录留着）→ 那一项 / None"""
         uid = str(uid or "")
         e = self.d["cooled"].get(uid)
         if not uid or not isinstance(e, dict):
@@ -739,18 +766,61 @@ class BlockStore:
             return None
         if not last or last > self._now(now) or last <= self.pardoned_at(uid):
             return None
+        if self.cooled_expired(e, now):
+            return None
         return dict(e)
 
+    def _also(self, uid, now=None):
+        """他除了「冷却过」还在哪个名单上：永久不理 / 审理中 / 冷却中 / \"\"（v0.4.0 court-09：面板、名单标出来，「清掉」不动它们）"""
+        g = self.gate(uid, now)
+        return {"blocked": "永久不理", "hold": "审理中", "cool": "冷却中"}.get(g or "", "")
+
     def cooled_list(self, now=None):
+        """冷却到点了的「冷却过」→ {QQ: 那一项}（数量照旧：过期的、也在别的名单上的都在）；
+        v0.4.0：过期的标 expired=True（再被立案从一审开始）、也在永久不理 / 冷却中 / 审理中的标 also=那个名单"""
         now = self._now(now)
         out = {}
         for u, e in self.d["cooled"].items():
             try:
                 if isinstance(e, dict) and 0 < float(e.get("last") or 0) <= now:
-                    out[u] = dict(e)
+                    x = dict(e)
+                    if self.cooled_expired(e, now):
+                        x["expired"] = True
+                    also = self._also(u, now)
+                    if also:
+                        x["also"] = also
+                    out[u] = x
             except (TypeError, ValueError):
                 continue
         return out
+
+    def clear_cooled(self, uid, by="管理员", now=None):
+        """清掉「冷却过」（v0.4.0 court-09；/法庭 清掉、面板「冷却过 → 清掉」）：只删 cooled 那一项 —— 以后再被立案从一审开始。
+        不记赦免（之前的线索、案子照旧算）、不动案子和证据、不发通知；他还在永久不理 / 审理中 / 冷却中 → 不清，说原因
+        → (清掉的那一项, "") / (None, 为什么没清)；记一笔 tries（「清掉冷却过」，不是撤销）"""
+        uid = str(uid or "")
+        now = self._now(now)
+        if not uid:
+            return None, "不知道是谁"
+        if not self.ok():
+            return None, f"拉黑庭的存档{self.broken}：这次不改"
+        also = self._also(uid, now)
+        if also:
+            return None, (
+                f"他还在{also}：「清掉」只清「冷却过」、不解除{also}（要解除请用 /法庭 撤销）"
+                if also != "审理中"
+                else "他的案子还在审：「清掉」只清「冷却过」（要撤掉这个案子请用 /法庭 撤销）"
+            )
+        e = self.d["cooled"].get(uid)
+        if not isinstance(e, dict):
+            return None, "他不在「冷却过」里"
+        self.d["cooled"].pop(uid, None)
+        self.d["tries"].append(
+            {"t": int(now), "uid": uid, "name": "", "why": f"{by}清掉了「冷却过」", "by": by, "res": "清掉冷却过"}
+        )
+        self.d["tries"] = self.d["tries"][-100:]
+        self.save()
+        return dict(e), ""
 
     # ───────── 冷却中收证据 / 再审 ─────────
     def ev_case(self, uid, now=None):
@@ -986,6 +1056,17 @@ class BlockStore:
         except (TypeError, ValueError):
             return 0.0
 
+    def told_count(self, prefix, since=0.0):
+        """v0.4.0 批 6：told 里以 prefix 开头、since 以后记的有几条（群里一次性提示「每个群每小时最多几条」用；重启不丢）"""
+        p, n = str(prefix), 0
+        for k, v in self.d["told"].items():
+            try:
+                if str(k).startswith(p) and float(v or 0) >= float(since):
+                    n += 1
+            except (TypeError, ValueError):
+                continue
+        return n
+
     # （11-10 v0.3.1 审查 VP1-2：只有判决 / 冷却的通知真的发到他手里以后他还继续说的话，才能当加重的依据）
     def case_told_at(self, cid):
         """这个案子「判了冷却」的通知发到他手里是几点 → 时间戳；没发出去 / 没有这个案子 → 0
@@ -1123,6 +1204,19 @@ class BlockStore:
         self.d["appeals"][uid] = xs[-10:]
         return self.save()
 
+    def last_appeal(self, uid):
+        """他最近的一条申诉（v0.4.0 批 6）→ 那一条 / None"""
+        xs = [x for x in self.d["appeals"].get(str(uid or ""), []) or [] if isinstance(x, dict)]
+        return dict(xs[-1]) if xs else None
+
+    def set_appeal_sent(self, uid, sent):
+        """v0.4.0 批 6（court-01）：他最近那条申诉私聊通知到管理员了没有（sent 1 / 0；老记录没这个键 = 当通知到了）→ 记上了没有"""
+        xs = [x for x in self.d["appeals"].get(str(uid or ""), []) or [] if isinstance(x, dict)]
+        if not xs or not self.ok():
+            return False
+        xs[-1]["sent"] = 1 if sent else 0
+        return self.save()
+
     def appeals(self, n=30):
         rows = []
         for u, xs in self.d["appeals"].items():
@@ -1133,10 +1227,36 @@ class BlockStore:
         return rows[:n]
 
     # ───────── 删数据 ─────────
+    def forget_preview(self, uid):
+        """v0.4.0 批 9（面板「删数据」先预览，统一做法一.4）：forget(uid) 会动拉黑庭的哪些、几条 —— 只读，什么都不改
+        → {"marks" 线索, "appeals" 申诉, "notes" 给模型的话, "cases" 他的案子（只留号 / 时间 / 判词 / 结果）,
+           "logs" 立案记录 / 删除记录里他的那几条（抹掉名字、原因）, "listed": 他在哪个名单上（永久不理 / 冷却中 / 冷却过 / ""：
+           名单那一项留着号，不然删数据 = 解封）}"""
+        uid = str(uid or "")
+        d = self.d
+        if not uid:
+            return {"marks": 0, "appeals": 0, "notes": 0, "cases": 0, "logs": 0, "listed": ""}
+        listed = ""
+        if uid in d["blocked"]:
+            listed = "永久不理"
+        elif isinstance(d["cool"].get(uid), dict):
+            listed = "冷却中" if self.cooling(uid) else "冷却（已到期）"
+        elif isinstance(d["cooled"].get(uid), dict):
+            listed = "冷却过"
+        return {
+            "marks": len(d["marks"].get(uid) or []),
+            "appeals": len(d["appeals"].get(uid) or []),
+            "notes": len(d["notes"].get(uid) or []),
+            "cases": sum(1 for c in d["cases"] if isinstance(c, dict) and str(c.get("uid")) == uid),
+            "logs": sum(1 for k in ("tries", "deletes") for x in d.get(k) or [] if isinstance(x, dict) and str(x.get("uid")) == uid),
+            "listed": listed,
+        }
+
     def forget(self, uid, names=()):
         """删他的数据：线索、申诉、给模型的话整条删；名单 / 冷却里他那一项留着（不然删数据 = 解封）但名字、原因、原话抹掉；
         「冷却过」只留号和时间（还算冷却过 —— 删数据不等于洗白；撤销才清）；他的案子只留号 / 时间 / 状态 / 判词 / 结果（证据、原话、理由都不留）；
-        别人那几条里出现的他的名字换「某人」→ 动了几条"""
+        别人那几条里出现的他的名字换「某人」→ 动了几条。
+        v0.4.0（court-10）：names 是空的（自助的「忘记我」、判删除时的真清数据：只按 QQ 号删）→ 别人的记录一个字都不动"""
         uid = str(uid or "")
         if not uid or not self.ok():
             return 0
@@ -1212,7 +1332,7 @@ class BlockStore:
                 }
                 d["cases"][i]["wiped"] = int(self.clock())
                 n += 1
-            else:
+            elif nm:
                 for f in ("why", "reason", "result_why", "name"):
                     if f in cs:
                         cs[f] = sc(cs[f])
@@ -1239,26 +1359,27 @@ class BlockStore:
                 if str(x.get("uid")) == uid:
                     x.update(name="", why="（删数据时抹掉了）", evidence="")
                     n += 1
-                else:
+                elif nm:
                     for f in ("why", "evidence", "res", "name"):
                         if f in x:
                             x[f] = sc(x[f])
-        for ms in d["marks"].values():
-            for m in ms:
-                m["text"], m["name"] = sc(m.get("text")), sc(m.get("name"))
-        for xs in d["appeals"].values():
-            for x in xs:
-                if isinstance(x, dict):
-                    x["text"] = sc(x.get("text"))
-        for k2, e2 in d["blocked"].items():
-            if isinstance(e2, dict) and k2 != uid:
-                e2["why"] = sc(e2.get("why"))
-                for m in e2.get("cites") or []:
-                    if isinstance(m, dict) and "text" in m:
-                        m["text"] = sc(m.get("text"))
-        for k2, c2 in d["cool"].items():
-            if isinstance(c2, dict) and k2 != uid:
-                c2["why"] = sc(c2.get("why"))
+        if nm:  # 按名字连带（管理员删某个人）：别人那几条里提到他的名字换「某人」；不按名字（names 空）→ 别人的一个字都不动
+            for ms in d["marks"].values():
+                for m in ms:
+                    m["text"], m["name"] = sc(m.get("text")), sc(m.get("name"))
+            for xs in d["appeals"].values():
+                for x in xs:
+                    if isinstance(x, dict):
+                        x["text"] = sc(x.get("text"))
+            for k2, e2 in d["blocked"].items():
+                if isinstance(e2, dict) and k2 != uid:
+                    e2["why"] = sc(e2.get("why"))
+                    for m in e2.get("cites") or []:
+                        if isinstance(m, dict) and "text" in m:
+                            m["text"] = sc(m.get("text"))
+            for k2, c2 in d["cool"].items():
+                if isinstance(c2, dict) and k2 != uid:
+                    c2["why"] = sc(c2.get("why"))
         self.save()
         return n
 

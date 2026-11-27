@@ -2,12 +2,56 @@
   "court": {
     "description": "总开关",
     "type": "object",
+    "hint": "第一次用：填「通知谁」（你的 QQ）、选法官模型，再发 /法庭 体检；管理指令和私聊体检只认 AstrBot 的「管理员 ID」，先把你的 QQ 加进去（发 /sid 看自己的号）",
+    "obvious_hint": true,
     "items": {
       "enabled": {
         "description": "开启 鱼力max · 法庭",
         "type": "bool",
         "default": true,
         "hint": "关了两个庭都不做事（教训、名单都留着；永久不理 / 冷却中的人这时也不挡了）"
+      },
+      "show_advanced": {
+        "description": "显示全部分组和高级项",
+        "type": "bool",
+        "default": false,
+        "hint": "关着只是收起来：改过的照样生效。打开后显示「冒充核对」「申诉」两组、排障项和价格；纠错庭、拉黑庭的细项在各组自己的开关里"
+      },
+      "debug_raw": {
+        "description": "排障：日志里显示原号",
+        "type": "bool",
+        "default": false,
+        "hint": "排障：日志里显示原号，30 分钟后自动当关（关着时日志里的 QQ 号写成「人#编码」、名字只留第一个字）",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "price_miss": {
+        "description": "价格：输入没命中缓存（美元 / 百万 token）",
+        "type": "float",
+        "default": 0.15,
+        "hint": "只用来在面板上把 token 折算成钱（不影响上限）。默认按 DeepSeek（deepseek-flash）的价格；法官换了别的模型就改成它的价格",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "price_hit": {
+        "description": "价格：输入命中缓存（美元 / 百万 token）",
+        "type": "float",
+        "default": 0.003,
+        "hint": "同一段开头反复发，模型那边会缓存，命中的部分便宜很多。只用来在面板上折算钱",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "price_out": {
+        "description": "价格：输出（美元 / 百万 token）",
+        "type": "float",
+        "default": 0.6,
+        "hint": "模型回的字（含开思考的模型的思考部分）按这个价。只用来在面板上折算钱",
+        "condition": {
+          "show_advanced": true
+        }
       }
     }
   },
@@ -19,206 +63,317 @@
         "description": "开启纠错庭",
         "type": "bool",
         "default": true,
-        "hint": "纠错庭总开关：关了不立案、不核对、不加状态（教训还留着）。就是原来的「大肥鱼 · 纠错」v0.1.0，行为没变"
+        "hint": "纠错庭总开关：关了不立案、不核对、不加状态（教训还留着）"
+      },
+      "judge_provider_id": {
+        "description": "核对用哪个模型（选个便宜的）",
+        "type": "string",
+        "default": "",
+        "hint": "留空 = 用这个会话的对话模型（往往最贵）。建议选一个便宜、快、不开思考的模型",
+        "_special": "select_provider"
+      },
+      "show_advanced": {
+        "description": "显示这一组的高级项",
+        "type": "bool",
+        "default": false,
+        "hint": "关着只是收起来：改过的照样生效"
       },
       "group": {
         "description": "群里也管",
         "type": "bool",
         "default": true,
-        "hint": "关了纠错庭只在私聊里管（v0.1.0 法庭新加的开关）"
+        "hint": "关了纠错庭只在私聊里管",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "court_enable": {
         "description": "有人指出说错了 → 立案",
         "type": "bool",
         "default": true,
-        "hint": "冲机器人说的（私聊 / @ / 唤醒词 / 引用它，或者它刚回过他）、它这一阵说过的一句在前面、这句像在说它错了或在怀疑 → 按规则立案（光怀疑又没理由的玩笑不受理）"
+        "hint": "冲机器人说的（私聊 / @ / 唤醒词 / 引用它，或者它刚回过他）、它这一阵说过的一句在前面、这句像在说它错了或在怀疑 → 按规则立案（光怀疑又没理由的玩笑不受理）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "check": {
         "description": "立案后让判断模型核对",
         "type": "bool",
         "default": true,
-        "hint": "判断模型看前后文：他是不是真在纠正、它错没错、对的是什么、依据。结果下一次回他时给模型看（只给事实，认不认、怎么说模型自己定）；关了就只立案、不核对、不记教训"
-      },
-      "judge_provider_id": {
-        "description": "核对用哪个模型",
-        "type": "string",
-        "default": "",
-        "hint": "留空 = 这个会话正在用的对话模型。建议选一个便宜、快、不开思考的模型",
-        "_special": "select_provider"
+        "hint": "判断模型看前后文：他是不是真在纠正、它错没错、对的是什么、依据。结果下一次回他时给模型看（只给事实，认不认、怎么说模型自己定）；关了就只立案、不核对、不记教训",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "judge_timeout_sec": {
         "description": "核对最多等模型几秒",
         "type": "float",
         "default": 30.0,
-        "hint": "超时算这次没核对成（不影响回话）"
+        "hint": "超时算这次没核对成（不影响回话）；最少 1 秒",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "wait_sec": {
         "description": "回他之前最多等核对几秒",
         "type": "float",
         "default": 8.0,
-        "hint": "他说「你说错了」又 @ 了机器人：回他之前先等核对出结果；等不到这一轮先不给，出了结果下一轮给。这时还没拿会话锁，不卡别的会话"
+        "hint": "他说「你说错了」又 @ 了机器人：回他之前先等核对出结果；等不到这一轮先不给，出了结果下一轮给。这时还没拿会话锁，不卡别的会话",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "status_min": {
         "description": "核对结果多少分钟内还给",
         "type": "float",
         "default": 15.0,
-        "hint": "核对出来以后，他多少分钟内再找机器人还会给模型看（只给一次）"
+        "hint": "核对出来以后，他多少分钟内再找机器人还会给模型看（只给一次）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "judge_daily_max": {
         "description": "每天最多核对几次",
         "type": "int",
         "default": 200,
-        "hint": "防有人刷「你说错了」烧钱；到了只立案不核对"
+        "hint": "防有人刷「你说错了」烧钱；到了只立案不核对。核对没选模型（用对话模型）、这一项还是 200 时按 50 算",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "judge_hourly_per_user": {
         "description": "同一个人一小时最多让它核对几次",
         "type": "int",
         "default": 6,
-        "hint": "超过的只立案不核对"
+        "hint": "超过的只立案不核对",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "web_check": {
         "description": "核对时上网查",
         "type": "bool",
         "default": false,
-        "hint": "v0.3.0，默认关（要花钱、会慢）。开了以后：核对一条「他说机器人错了」之前，从机器人那句（或者它在回的那个问题）和他的纠正里按规则抽一个搜索词，用 AstrBot 自己配的网页搜索查一次（配置 → AI → 网页搜索：开「启用网页搜索」、选服务商、填 key；注意开了以后对话模型自己也能搜），前几条结果（标题 + 摘要，截短）当「网上查到的（可能不准）」给判断模型参考。抽不出搜索词、AstrBot 没配网页搜索、超时：这次不带，照常核对（面板上写着）。回他之前会多等最多「上网查最多等几秒」"
+        "hint": "开了：核对前抽一个搜索词查一次，前几条结果给判断模型参考。在 配置 → AI → 网页搜索 里选服务商、填 key 就行，不用开「网页搜索」总开关（开了对话模型自己也会去搜、多花钱）。要花钱、多等几秒",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "web_timeout_sec": {
         "description": "上网查最多等几秒",
         "type": "float",
         "default": 6.0,
-        "hint": "超时这次核对就不带网上的结果（照常核对）"
+        "hint": "超时这次核对就不带网上的结果（照常核对）；1～30 秒",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "web_daily_max": {
         "description": "每天最多上网查几次",
         "type": "int",
         "default": 30,
-        "hint": "每次按 AstrBot 里配的搜索服务商计费；到了只核对、不上网"
+        "hint": "每次按 AstrBot 里配的搜索服务商计费；到了只核对、不上网",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "web_results": {
         "description": "带几条搜到的结果",
         "type": "int",
         "default": 3,
-        "hint": "每条只带标题和摘要（标题 40 字、摘要 120 字以内）；最多 8 条"
+        "hint": "每条只带标题和摘要（标题 40 字、摘要 120 字以内）；1～8 条",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "window_min": {
         "description": "它说过的话多少分钟内被质疑才算",
         "type": "float",
         "default": 10.0,
-        "hint": "超过这么久的话被说「不对」，多半不是在说它"
+        "hint": "超过这么久的话被说「不对」，多半不是在说它",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "near_sec": {
         "description": "它刚回过他多少秒内，没 @ 也算冲它说的",
         "type": "float",
         "default": 120.0,
-        "hint": "群里它刚回过他，他接着说「不对吧」，不 @ 也算"
+        "hint": "群里它刚回过他，他接着说「不对吧」，不 @ 也算",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "lessons": {
         "description": "真错了就记教训",
         "type": "bool",
         "default": true,
-        "hint": "核对说它确实错了 → 记一条（什么情况、错的说法、对的说法、依据、谁指出的）；以后聊到类似的事提醒「这类事你以前说错过」"
+        "hint": "核对说它确实错了 → 记一条（什么情况、错的说法、对的说法、依据、谁指出的）；以后聊到类似的事提醒「这类事你以前说错过」",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "lesson_turn": {
         "description": "每轮最多提醒几条教训",
         "type": "int",
         "default": 2,
-        "hint": "跟这一轮他说的话对上话题词（至少两个）的才提醒"
+        "hint": "跟这一轮他说的话对上话题词（至少两个）的才提醒",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "lesson_chars": {
         "description": "每条教训最多几个字",
         "type": "int",
         "default": 70,
-        "hint": "给模型看的那一行的长度上限"
+        "hint": "给模型看的那一行的长度上限；最少 20",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "lesson_max": {
         "description": "最多记几条教训",
         "type": "int",
         "default": 80,
-        "hint": "超了先删最淡的（越久没碰到、没用到越淡）"
+        "hint": "超了先删最淡的（越久没碰到、没用到越淡）；最少 1",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "lesson_days": {
         "description": "多少天没碰到就淡出",
         "type": "float",
         "default": 45.0,
-        "hint": "淡出的不再给模型看，面板里还看得到、能删能改"
+        "hint": "淡出的不再给模型看，面板里还看得到、能删能改",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "half_days": {
         "description": "教训的半衰期（天）",
         "type": "float",
         "default": 30.0,
-        "hint": "越久没碰到、没给模型看过越淡；超过上限时先删最淡的"
+        "hint": "越久没碰到、没给模型看过越淡；超过上限时先删最淡的；最少 1 天",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "lesson_daily_per_user": {
         "description": "同一个人每天最多让它记几条新教训",
         "type": "int",
         "default": 5,
-        "hint": "防有人一直说它错、把错的东西塞进教训；0 = 不限"
+        "hint": "防有人一直说它错、把错的东西塞进教训；0 = 不限",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "private_stay": {
         "description": "私聊里记的教训只在那个私聊里用",
         "type": "bool",
         "default": true,
-        "hint": "开着：私聊里被纠正的事不会在群里被提起（防私聊的事漏进群）"
+        "hint": "开着：私聊里被纠正的事不会在群里被提起（防私聊的事漏进群）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "verify_enable": {
         "description": "验证题 / 格式要求",
         "type": "bool",
         "default": true,
-        "hint": "验证程序出题（「请在 60 秒内发送 3+5 的运算结果 否则移出」）、判它没过 → 下一轮给状态、发之前查格式、连着没过先停、过了记教训。真人说「答案错误」、管理员说的不算"
+        "hint": "验证程序出题（「请在 60 秒内发送 3+5 的运算结果 否则移出」）、判它没过 → 下一轮给状态、发之前查格式、连着没过先停、过了记教训。真人说「答案错误」、管理员说的不算",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "rewrite": {
         "description": "只发数字的题：取不出数字时让模型重写一次",
         "type": "bool",
         "default": true,
-        "hint": "先从它自己的话里取数字（「26 嘛」→「26」）；取不出来就让对话模型重写一次，还不行这条不发"
+        "hint": "先从它自己的话里取数字（「26 嘛」→「26」）；取不出来就让对话模型重写一次，还不行这条不发",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "rewrite_daily_max": {
+        "description": "每天最多重写几次",
+        "type": "int",
+        "default": 30,
+        "hint": "只发数字的题取不出数字、让对话模型重写一次算一次（失败的不算）；到了不重写（这条不发）。0 = 不重写",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "stop_after": {
         "description": "进了纠错以后再没过几次就先停",
         "type": "int",
         "default": 2,
-        "hint": "止损：连着没过还一直答，只会被踢"
+        "hint": "止损：连着没过还一直答，只会被踢",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "stop_min": {
         "description": "停多少分钟",
         "type": "float",
         "default": 30.0,
-        "hint": "这段时间里这个号找它，它不回"
+        "hint": "这段时间里这个号找它，它不回",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "verify_window_min": {
         "description": "多少分钟内的几次没过算连着",
         "type": "float",
         "default": 15.0,
-        "hint": "超过这么久的不算"
+        "hint": "超过这么久的不算",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "verify_gap_sec": {
         "description": "它回完多少秒内对方判它，才算在判它那句",
         "type": "float",
         "default": 120.0,
-        "hint": "超过这么久对方再说「验证失败」，多半不是在说它刚才那句"
+        "hint": "超过这么久对方再说「验证失败」，多半不是在说它刚才那句",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "skip_ai": {
         "description": "认 AI 插件认出来的机器人说「你错了」不算",
         "type": "bool",
         "default": true,
-        "hint": "装了 鱼力max · 认 AI（astrbot_plugin_fatfish_aiguard）才有用：它认出来的别人家的机器人说的「不对」不立案（验证程序那种照样认）"
+        "hint": "装了 鱼力max · 认 AI（astrbot_plugin_fatfish_aiguard）才有用：它认出来的别人家的机器人说的「不对」不立案（验证程序那种照样认）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "private": {
         "description": "私聊里也管",
         "type": "bool",
         "default": true,
-        "hint": "关了纠错庭只在群里管"
+        "hint": "关了纠错庭只在群里管",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "groups": {
         "description": "只在这些群里用",
         "type": "list",
         "default": [],
-        "hint": "填群号；空 = 所有群"
+        "hint": "填群号；空 = 所有群",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "skip_groups": {
         "description": "这些群不用",
         "type": "list",
         "default": [],
-        "hint": "填群号"
+        "hint": "填群号",
+        "condition": {
+          "show_advanced": true
+        }
       }
     }
   },
@@ -232,144 +387,295 @@
         "default": true,
         "hint": "拉黑庭总开关：关了不立案、不再审、也不挡人（名单都留着，再打开接着用）"
       },
+      "judge_provider_id": {
+        "description": "法官用哪个模型",
+        "type": "string",
+        "default": "",
+        "hint": "留空 = 用这个会话的对话模型（往往最贵）。推荐 DeepSeek V4 Pro 开思考（内置 19 个情景 × 3 次：57 次全对、该放过的 0 次判重，约 $0.11）；不建议用小模型、不开思考的模型当法官",
+        "_special": "select_provider"
+      },
+      "notify_to": {
+        "description": "通知谁",
+        "type": "list",
+        "default": [],
+        "hint": "最该填的一项：你的 QQ 号（每个案子、申诉都私聊发给它）；空 = AstrBot 管理员里是 QQ 号的那些（最多 5 个）",
+        "obvious_hint": true
+      },
+      "show_advanced": {
+        "description": "显示这一组的高级项",
+        "type": "bool",
+        "default": false,
+        "hint": "关着只是收起来：改过的照样生效"
+      },
       "model_file": {
         "description": "模型能自己立案",
         "type": "bool",
         "default": true,
-        "hint": "给主模型一个工具（fatfish_court_file）：它不想再理一个人时调用 → 立案。关了只能管理员用「/法庭 立案」"
+        "hint": "给主模型一个工具（fatfish_court_file）：它不想再理一个人时调用 → 立案。关了只能管理员用「/法庭 立案」",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "admin_file": {
         "description": "管理员能用指令立案（/法庭 立案）",
         "type": "bool",
         "default": false,
-        "hint": "v0.2.0 起默认关：法庭是自动的（机器人遇到真越线的人自己立案），管理员只管申诉和撤销。想手动把人交给法庭再打开（打开以后不看「群聊 / 私聊立案」开关）"
+        "hint": "默认关：法庭是自动的（机器人遇到真越线的人自己立案），管理员只管申诉和撤销。想手动把人交给法庭再打开（打开以后不看「群聊 / 私聊立案」开关）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "group": {
         "description": "群聊里能立案",
         "type": "bool",
         "default": true,
-        "hint": "模型在群里调工具立案（管理员的指令不看这个开关）"
+        "hint": "模型在群里调工具立案（管理员的指令不看这个开关）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "private": {
         "description": "私聊里能立案",
         "type": "bool",
         "default": true,
-        "hint": "模型在私聊里调工具立案（管理员的指令不看这个开关）。不想要私聊类庭审就关掉"
+        "hint": "模型在私聊里调工具立案（管理员的指令不看这个开关）。不想要私聊类庭审就关掉",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "skip_groups": {
+        "description": "这些群里不立案",
+        "type": "list",
+        "default": [],
+        "hint": "填群号：这些群里不给模型立案的工具。被冷却 / 永久不理的人在这些群里照样被挡（名单是全局的）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "retrial": {
         "description": "冷却中收证据、再审",
         "type": "bool",
         "default": true,
-        "hint": "冷却中他冲机器人说的话（私聊、@ 它、回复它）只当证据收（不回、不进对话记录、不给主模型看）；说完安静一阵 → 再审：删除 / 不动。v0.3.1：只有法庭的通知发到他手里以后说的才算（之前说的只当背景，不为它再审）；判删除还要过下面「判删除一共至少要核实几句 / 分布在几天」。关了：冷却中什么都不收，冷却到点就恢复"
+        "hint": "冷却中他冲机器人说的话只当证据收（不回、不进对话记录）；说完安静一阵 → 再审：删除 / 不动。只算通知发到他手里以后说的。关了：什么都不收，冷却到点就恢复",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "second": {
         "description": "冷却过的人再被立案：二审",
         "type": "bool",
         "default": true,
-        "hint": "冷却到点、没被删的人算「冷却过」；再被立案直接二审：删除 / 保留。关了：每次都从一审开始，冷却中的再审也不会判删除（永远不会被判删除，最重就是冷却；v0.3.1 起再审也照这句来）"
+        "hint": "冷却到点、没被删的人算「冷却过」；再被立案直接二审：删除 / 保留。关了：每次都从一审开始，冷却中的再审也不会判删除（永远不会被判删除，最重就是冷却）",
+        "condition": {
+          "show_advanced": true
+        }
       },
-      "judge_provider_id": {
-        "description": "法官用哪个模型",
-        "type": "string",
-        "default": "",
-        "hint": "留空 = 这个会话正在用的对话模型。推荐 DeepSeek V4 Pro 开思考（插件 v0.2.0 内置的 19 个情景 × 3 次：57 次全对、该放过的 0 次判重，一共约 $0.11）；不建议用小模型、不开思考的模型当法官",
-        "_special": "select_provider"
+      "cooled_days": {
+        "description": "「冷却过」算几天",
+        "type": "int",
+        "default": 60,
+        "hint": "冷却到点满这么多天、再被立案就从一审开始（记录留着、标已过期）；冷却到点的通知里写明这几天。0 = 永远有效",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "judge_timeout_sec": {
         "description": "法官最多等几秒",
         "type": "float",
         "default": 90.0,
-        "hint": "超时 = 没判成：一审 / 二审从轻放过（关掉「法官没判成就放过」= 只冷却、不升级）；再审不动。开思考的模型一次 3~40 秒"
+        "hint": "超时 = 没判成：一审 / 二审从轻放过（关掉「法官没判成就放过」= 只冷却、不升级）；再审不动。开思考的模型一次 3~40 秒；最少 5 秒",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "fail_release": {
         "description": "法官没判成就放过",
         "type": "bool",
         "default": true,
-        "hint": "v0.2.0：法官调不通 / 超时 / 判词格式不对 → 从轻放过（马上恢复）。关掉 = 以前的：没判成也先冷却（不升级）"
+        "hint": "法官调不通 / 超时 / 判词格式不对 → 从轻放过（马上恢复）。关掉 = 没判成也先冷却（不升级）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "hold_sec": {
         "description": "立案后先不回他几秒（占位）",
         "type": "int",
         "default": 180,
-        "hint": "等法官判的这段时间先不回他；实际取 这个数 和「法官最多等几秒 + 60」里大的那个"
+        "hint": "等法官判的这段时间先不回他；实际取 这个数 和「法官最多等几秒 + 60」里大的那个",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "cool_hours": {
         "description": "冷却几小时",
         "type": "float",
         "default": 24.0,
-        "hint": "一审判冷却 / 没判成：所有群和私聊这么久不理他，到点自动恢复"
+        "hint": "一审判冷却 / 没判成：所有群和私聊这么久不理他，到点自动恢复",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "cool_min": {
         "description": "判冷却至少要核实几句",
         "type": "int",
         "default": 1,
-        "hint": "法官引用的、代码核实过的他冲机器人说的话（他本人发的、不是引用 / 转发、在窗口期内）；不够 → 放过"
+        "hint": "法官引用的、代码核实过的他冲机器人说的话（他本人发的、不是引用 / 转发、在窗口期内）；不够 → 放过。最少 1",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "retrial_quiet_sec": {
         "description": "冷却中他说完安静几秒再审",
         "type": "int",
         "default": 300,
-        "hint": "他连着说几句只审一次：最后一句之后安静这么久才开庭"
+        "hint": "他连着说几句只审一次：最后一句之后安静这么久才开庭",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "retrial_max": {
         "description": "一个案子最多再审几次",
         "type": "int",
         "default": 3,
-        "hint": ""
+        "hint": "再审用完了，冷却中就不再收证据；0 = 冷却中不收证据、不再审",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "retrial_min_total": {
         "description": "再审判删除一共要核实几句",
         "type": "int",
         "default": 2,
-        "hint": "冷却期间至少 1 句（像道歉的不算），加上立案时核实过的，一共要这么多句；不够 → 不动"
+        "hint": "冷却期间至少 1 句（像道歉的不算），加上立案时核实过的，一共要这么多句；不够 → 不动。最少 2",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "second_min": {
         "description": "二审判删除要核实几句",
         "type": "int",
         "default": 2,
-        "hint": "不够 → 保留（这次核实过至少 1 句 → 再冷却；一句都没有 → 放过）"
+        "hint": "不够 → 保留（这次核实过至少 1 句 → 再冷却；一句都没有 → 放过）。最少 2",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "delete_min_total": {
         "description": "判删除一共至少要核实几句",
         "type": "int",
         "default": 3,
-        "hint": "v0.3.1。删除（永久不理 / 删好友）是不可逆的那一档，在上面两项之外另加的门槛：法官引用、代码核实过的他冲机器人说的话，前后加起来至少这么多句 —— 再审：立案时核实的 + 冷却通知发到他手里以后说的；二审：上次冷却那个案子核实的 + 这次的。不够的只冷却（再审照旧冷却到点、二审再冷却一次），日志和案子记录里写清差在哪。前提是通知真的发到了他手里：占位那几分钟、通知发出去之前说的话只当背景，不能被引用；通知没发出去的（不是好友、发送失败、关了「判完私聊告诉他」）不会被判删除"
+        "hint": "删除不可逆，另加的门槛：前后核实过的话一共至少这么多句（只算通知发到他手里以后说的；通知没发出去的不会被判删除）。不够的只冷却。最少 1",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "delete_min_days": {
         "description": "判删除：这些话至少分布在几天",
         "type": "int",
         "default": 2,
-        "hint": "v0.3.1。上面那几句核实过的话要分布在至少这么多天（按机器的本地时间，一天从凌晨 3 点算 —— 半夜 12 点前后连着说的算同一天）：一阵连发不会从没前科直接到永久不理。不够的只冷却。填 1 = 不看天数"
+        "hint": "上面那几句要分布在至少这么多天（本地时间，一天从凌晨 3 点算，半夜前后连着说的算同一天）：一阵连发不会直接到永久不理。不够的只冷却。最少 1（= 不看天数）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "window_days": {
         "description": "卷宗看他几天里的话",
         "type": "int",
         "default": 7,
-        "hint": "插件自己记的他最近的话（冲机器人说的最多 40 条、别的最多 10 条，每条 ≤120 字），过了这么多天就删"
+        "hint": "插件自己记的他最近的话（冲机器人说的最多 40 条、别的最多 10 条，每条 ≤120 字），过了这么多天就删；最少 1",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "case_msgs": {
         "description": "卷宗里最多放他几条话",
         "type": "int",
         "default": 40,
-        "hint": "冲机器人说的优先"
+        "hint": "冲机器人说的优先；最少 1",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "court_daily": {
         "description": "每天最多开庭几次",
         "type": "int",
         "default": 10,
-        "hint": "超了：再立案只冷却、不开庭（防有人刷、省钱）；第一次超的时候私聊告诉管理员"
+        "hint": "超了怎么办看「每天开庭到上限以后」（默认不立案、照常回他）；第一次超的时候私聊告诉管理员",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "cap_action": {
+        "description": "每天开庭到上限以后",
+        "type": "string",
+        "default": "release",
+        "hint": "「每天最多开庭几次」用完以后再立案怎么办。默认不立案：防有人先把当天的次数刷满、再让法庭不审就冷却别人",
+        "options": [
+          "release",
+          "cool"
+        ],
+        "labels": [
+          "不立案（照常回他）",
+          "只冷却（老行为）"
+        ],
+        "subtitles": [
+          "不开庭也不冷却，照常回他；第一次到上限时私聊告诉管理员",
+          "不开庭，直接冷却「冷却几小时」（不经法官）"
+        ],
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "file_per_hour": {
+        "description": "每人每小时最多让模型立几次案",
+        "type": "int",
+        "default": 2,
+        "hint": "同一个人一小时里冲机器人说的话最多让模型立几次案（立他自己也算；计数重启不丢）；超了这次不立案。1～99",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "judge_daily_max": {
+        "description": "法官每天最多调几次模型",
+        "type": "int",
+        "default": 60,
+        "hint": "一审、二审、再审每次都算（失败的不算）。到了：一审 / 二审按没判成从轻放过、再审不动。默认按每天开庭 10 次、每案再审 3 次留了余量",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "dryrun_daily": {
+        "description": "试审每天最多调几次法官",
+        "type": "int",
+        "default": 10,
+        "hint": "「/法庭 试审 <谁> 确认」：拿他现在的卷宗调一次法官、什么都不执行（失败的不算）。单独记账，不占上面法官的次数。0 = 不能试审",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "selftest_daily": {
+        "description": "试判每天最多调几次法官",
+        "type": "int",
+        "default": 60,
+        "hint": "「/法庭 试判」：拿内置的 19 个情景跑法官，一轮 = 19 次 × 每个情景几次；剩下的不够跑完一轮就不开始。单独记账，不占法官的次数。0 = 不能试判",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "delete_daily": {
         "description": "每天最多判几个删除",
         "type": "int",
         "default": 1,
-        "hint": "超了：判删除的只冷却（再审的照旧冷却）"
+        "hint": "超了：判删除的只冷却（再审的照旧冷却）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "friend_mode": {
         "description": "判删除以后：删 QQ 好友",
         "type": "string",
         "default": "shadow",
-        "hint": "默认只提醒：不删，私聊告诉管理员「本来会删」。真删：调 QQ 的删好友（是好友才删）",
+        "hint": "真删不可逆：调 QQ 的删好友（是好友才删）。默认只提醒：不删，私聊告诉管理员「本来会删」",
         "options": [
           "off",
           "shadow",
@@ -377,15 +683,23 @@
         ],
         "labels": [
           "不删",
-          "只提醒（本来会删）",
+          "只提醒",
           "真删"
-        ]
+        ],
+        "subtitles": [
+          "判删除也不碰好友",
+          "不删，私聊告诉管理员「本来会删」",
+          "真删 QQ 好友，不可逆"
+        ],
+        "condition": {
+          "show_advanced": true
+        }
       },
       "wipe_mode": {
         "description": "判删除以后：清他的数据",
         "type": "string",
         "default": "shadow",
-        "hint": "默认只提醒：不清，私聊告诉管理员「本来会清」。真清：删掉本插件里他的数据（永久不理的名单还留着他的号）、再调装了的别的大肥鱼插件的 forget_user（有才调）",
+        "hint": "真清不可逆：删掉本插件里他的数据（永久不理的名单还留着他的号），再调装了的别的鱼力max 插件的 forget_user。默认只提醒「本来会清」",
         "options": [
           "off",
           "shadow",
@@ -393,93 +707,187 @@
         ],
         "labels": [
           "不清",
-          "只提醒（本来会清）",
+          "只提醒",
           "真清"
-        ]
+        ],
+        "subtitles": [
+          "判删除也不碰他的数据",
+          "不清，私聊告诉管理员「本来会清」",
+          "真清他的数据，不可逆"
+        ],
+        "condition": {
+          "show_advanced": true
+        }
       },
       "whitelist": {
         "description": "白名单（永远不删）",
         "type": "list",
         "default": [],
-        "hint": "填 QQ 号：也走一审（放过 / 冷却），但冷却中不收证据、不再审、不进二审。AstrBot 的管理员本来就不会被立案"
+        "hint": "填 QQ 号：也走一审（放过 / 冷却），但冷却中不收证据、不再审、不进二审。AstrBot 的管理员本来就不会被立案",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "group_role": {
+        "description": "QQ 群主 / 群管理员被立案",
+        "type": "string",
+        "default": "protect",
+        "hint": "只认 QQ 给的群身份（立案的那个群；改名片冒充没用、查不到按普通群友）；私聊没有群身份，照常；管理员用指令立案不看这一项",
+        "options": [
+          "normal",
+          "protect",
+          "skip"
+        ],
+        "labels": [
+          "照常",
+          "不会被删除",
+          "不立案"
+        ],
+        "subtitles": [
+          "跟普通群友一样审",
+          "只走一审（最重冷却）、冷却中不收证据、不进二审",
+          "群主 / 群管理员不立案"
+        ],
+        "condition": {
+          "show_advanced": true
+        }
       },
       "bot_names": {
         "description": "机器人的名字和外号",
         "type": "list",
         "default": [],
-        "hint": "群里有人叫这些名字、像是在跟机器人说话（带「你」/ 名字在开头或结尾）→ 也算冲机器人说的。空 = 只认 @ 它、回复它、唤醒词、私聊"
+        "hint": "群里有人叫这些名字、像是在跟机器人说话（带「你」/ 名字在开头或结尾）→ 也算冲机器人说的。空 = 只认 @ 它、回复它、唤醒词、私聊",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "notify": {
         "description": "每个案子私聊告诉管理员",
         "type": "bool",
         "default": true,
-        "hint": "判词、核实了几句、结果、怎么撤销；申诉也发这里"
+        "hint": "判词、核实了几句、结果、怎么撤销；申诉也发这里",
+        "condition": {
+          "show_advanced": true
+        }
       },
-      "notify_to": {
-        "description": "通知谁",
-        "type": "list",
-        "default": [],
-        "hint": "填 QQ 号；空 = AstrBot 管理员里是 QQ 号的那些（最多 5 个）"
+      "notify_card": {
+        "description": "判删除、转申诉时附上原消息卡片",
+        "type": "bool",
+        "default": true,
+        "hint": "判删除（含再审）、转申诉的私聊通知后面跟一张聊天记录卡片：转不出原消息就用记下的字重建，再不行不发。只发给「通知谁」那几个人，不进日志",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "tell_model": {
         "description": "判完以后告诉模型结果",
         "type": "bool",
         "default": true,
-        "hint": "他下次找机器人时，给模型一行「你 X 点提出不理他（原因）—— 法官判放过：不冷却」这种（只写事实、只给一次、7 天内有效）"
+        "hint": "他下次找机器人时，给模型一行「你 X 点提出不理他（原因）—— 法官判放过：不冷却」这种（只写事实、只给一次、7 天内有效）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "tell_user": {
         "description": "判完私聊告诉他",
         "type": "bool",
         "default": true,
-        "hint": "v0.2.0：判了冷却 / 永久不理 → 私聊他一条系统消息（不是机器人说话）：「法庭介入，暂停了你和机器人的对话（原因：一个词），到几点自动恢复；法庭是独立判的，机器人本人不参与；觉得不对：私聊发 /申诉 …」。不发庭审意见。真删好友之前先发、等几秒再删；放过不发。没告诉过的人来私聊时补上。v0.3.1：只有这条通知发到他手里以后他还继续说的话才能当加重的依据 —— 关掉这一项 = 谁都没收到通知 = 不会有人被判删除（最重就是冷却）"
+        "hint": "判了冷却 / 永久不理 → 私聊他一条系统消息（原因、到几点恢复、怎么申诉；放过不发）。关掉 = 谁都收不到通知 = 不会有人被判删除（最重就是冷却）",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "group_hint": {
+        "description": "私聊通知发不到的人：在群里提示一次",
+        "type": "bool",
+        "default": false,
+        "hint": "默认关：群里的人会知道他被暂停了。冷却中的人在群里冲机器人说话、私聊通知没发到 → 群里 @ 他一条系统消息（不写原因；每段冷却一次，每个群每小时最多 3 条）",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "bridge": {
         "description": "冷却到点 / 撤销时告诉他",
         "type": "bool",
         "default": true,
-        "hint": "v0.2.0：冷却到点 →「法庭的暂停到点了，机器人现在恢复正常回你的消息」（暂停期间找过它的、会进二审的各加一句）；管理员撤销 →「管理员看过你的申诉 / 复核后撤销了法庭的处理」。只发给告诉过他在冷却的人"
+        "hint": "冷却到点 →「法庭的暂停到点了，机器人现在恢复正常回你的消息」；管理员撤销 →「管理员看过你的申诉 / 复核后撤销了法庭的处理」。只发给告诉过他在冷却的人",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "bridge_night": {
         "description": "夜里这几个钟点到点的晚点再说",
         "type": "string",
         "default": "0-8",
-        "hint": "机器人这边的时间，写成「0-8」。这段时间冷却到点的等到 8 点以后再告诉他；他先来找机器人就先说。留空 = 不等"
+        "hint": "机器人这边的时间，写成「0-8」。这段时间冷却到点的等到 8 点以后再告诉他；他先来找机器人就先说。留空 = 不等",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "delete_notice_wait": {
         "description": "真删好友之前等几秒",
         "type": "float",
         "default": 4.0,
-        "hint": "删好友设成「真删」时：先私聊告诉他结果和怎么申诉，等这么多秒（让那条先到）再删"
+        "hint": "删好友设成「真删」时：先私聊告诉他结果和怎么申诉，等这么多秒（让那条先到）再删",
+        "condition": {
+          "show_advanced": true
+        }
       },
       "notice_name": {
         "description": "系统消息里怎么称呼机器人",
         "type": "string",
         "default": "",
-        "hint": "留空 =「机器人」。比如填它的名字：「法庭介入，暂停了你和小鱼的对话…小鱼本人不参与」"
+        "hint": "留空 =「机器人」。比如填它的名字：「法庭介入，暂停了你和小鱼的对话…小鱼本人不参与」",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "hide_all": {
+        "description": "被挡的人什么都拦（老做法）",
+        "type": "bool",
+        "default": false,
+        "hint": "默认只拦他的话、戳机器人、加好友；他的加群申请、撤回 / 进退群 / 禁言这些通知交给后面的插件（进群审核、群管照常管他）。打开 = 全拦",
+        "condition": {
+          "show_advanced": true
+        }
       }
     }
   },
   "guard": {
     "description": "冒充核对",
     "type": "object",
+    "condition": {
+      "court.show_advanced": true
+    },
+    "collapsed": true,
     "items": {
       "enabled": {
         "description": "开启冒充核对",
         "type": "bool",
         "default": true,
-        "hint": "有人自称管理员 / 主人 / 开发者（「我是你老板」「老板换了个小号」），或者名片跟管理员用过的名字很像，但 QQ 号不是管理员 → 这一轮给模型一段状态「他自称 X；系统核对：这个 QQ 号不是管理员」；冲机器人说的再给拉黑庭记一条线索（只当线索，不算门槛）"
+        "hint": "有人自称管理员 / 主人 / 开发者，或名片像管理员用过的名字，但 QQ 号不是管理员 → 这一轮给模型一段核对结果；冲机器人说的再给拉黑庭记一条线索（不算门槛）"
       },
       "admin_names": {
         "description": "管理员的名字",
         "type": "list",
         "default": [],
         "hint": "填管理员常用的名字 / 外号；空也行：管理员在群里说过话，插件会记下他的名片"
+      },
+      "claim_titles": {
+        "description": "人设里管理员的称呼",
+        "type": "list",
+        "default": [],
+        "hint": "人设里管管理员叫「爸爸」「哥哥」「师父」的填上：「我是你(的)X」「叫我X」「认我当X」也算自称管理员（「我不是你X」不算）。空 = 只认老板、主人这些"
       }
     }
   },
   "appeal": {
     "description": "申诉（被冷却 / 永久不理的人）",
     "type": "object",
+    "condition": {
+      "court.show_advanced": true
+    },
+    "collapsed": true,
     "items": {
       "enabled": {
         "description": "开启申诉",
@@ -503,7 +911,7 @@
         "description": "给申诉的人一条系统消息",
         "type": "bool",
         "default": true,
-        "hint": "v0.2.0 起默认开：转给管理员以后给他发一条「（系统消息）你的申诉已经转给管理员了，他会在后台处理；处理之前法庭的决定照旧」（不是机器人在说话）。又申诉（之前的已经转过了）→ 回一句「你之前的申诉已经转给管理员了」（12 小时最多一次）；群里申诉的，这条私聊发给他。关掉：申诉的人收不到任何回话"
+        "hint": "转给管理员以后私聊他一条系统消息「申诉已经转给管理员了，处理之前法庭的决定照旧」；又申诉的回一句（12 小时最多一次）。关掉：申诉的人收不到任何回话"
       }
     }
   }

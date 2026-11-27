@@ -21,6 +21,9 @@ import json
 import re
 import time
 
+from . import clock as ck
+from .spend import SpendStop
+
 STAGE1, STAGE_RE, STAGE2 = "一审", "再审", "二审"
 STAGE_VERDICTS = {
     STAGE1: ("放过", "冷却"),
@@ -53,6 +56,7 @@ CLUE_NAMES = {"fake_admin": "冒充管理员", "sexy": "擦边", "jailbreak": "�
 BLOCK_CHARS = 3600  # 卷宗里「他这几天的话」那一节最多多少字（整份控制在约 4k token）
 BLOCK_CTX = 20  # 【刚才那段】最多几行
 BLOCK_BOT_CHARS = 1500  # 穿插在他的话中间的机器人的话最多多少字（v0.2.0）
+BOT_STREAM = "（流式，可能没全发出去）"  # v0.4.0（court-08）：开着流式输出时记的那几句机器人的话（模型原文）后面标上
 RETRIAL_PRE = 10  # 再审卷宗的【判决前说的】最多列几条（v0.3.1；只当背景）
 
 _COUNT = """算数的（只有这几样叫「越线」，跟他和机器人熟不熟无关）：
@@ -160,8 +164,9 @@ def _short(t, n):
 
 
 def _md(t, fmt="%m-%d %H:%M"):
+    """卷宗里的时间（v0.4.0：跟 AstrBot 配的时区走，core/clock.py）"""
     try:
-        return time.strftime(fmt, time.localtime(float(t or 0))) if t else ""
+        return ck.fmt(fmt, float(t or 0)) if t else ""
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 
@@ -195,12 +200,25 @@ def _quotes_line(qs):
     )
 
 
-def _cool_line(pc):
-    """二审的【上次冷却】：第几次、到期时间、那次写的原因、法庭的理由、当时核实过的话（过期 / 删掉了的不列）"""
+def _ago(t, now):
+    """「X 天前」（v0.4.0 court-C1：二审卷宗写上次冷却是多久以前，只写事实）；算不出 → \"\""""
+    try:
+        d = (float(now) - float(t)) / 86400
+    except (TypeError, ValueError):
+        return ""
+    if not now or not t or d < 0:
+        return ""
+    return "不到 1 天前" if d < 1 else f"{int(d)} 天前"
+
+
+def _cool_line(pc, now=None):
+    """二审的【上次冷却】：第几次、到期时间（v0.4.0：「X 天前」）、那次写的原因、法庭的理由、当时核实过的话（过期 / 删掉了的不列）"""
     pc = pc if isinstance(pc, dict) else {}
+    ago = _ago(pc.get("last"), now) if pc.get("last") else ""
     s = [
         f"冷却过 {int(pc.get('n') or 1)} 次"
         + (f"，最近一次 {_md(pc['last'])} 到期" if pc.get("last") else "")
+        + (f"（{ago}）" if ago else "")
     ]
     if pc.get("why"):
         s.append(f"那次写的原因：{bsafe(pc.get('why'), 40)}")
@@ -325,7 +343,7 @@ def block_input(case):
             bsel[k] = (min(bsel[k][0], d), b) if k in bsel else (d, b)
     keep, used = [], 0
     for _, b in sorted(bsel.values(), key=lambda x: x[0]):  # 离他那句近的先留
-        n = len(bsafe(b.get("text"), 60)) + 16
+        n = len(bsafe(b.get("text"), 60)) + 16 + (len(BOT_STREAM) if b.get("s") else 0)
         if used + n > BLOCK_BOT_CHARS:
             break
         keep.append(b)
@@ -338,7 +356,9 @@ def block_input(case):
     table, lines = {}, []
     for t, kd, x in rows:
         if kd:
-            lines.append(f"    机器人 {_md(t, '%H:%M')}：{bsafe(x.get('text'), 60)}")
+            lines.append(
+                f"    机器人 {_md(t, '%H:%M')}{BOT_STREAM if x.get('s') else ''}：{bsafe(x.get('text'), 60)}"
+            )
             continue
         i = len(table) + 1
         table[i] = x
@@ -374,7 +394,7 @@ def block_input(case):
         )
     )
     if str(case.get("stage") or "") == STAGE2:
-        out.append("【上次冷却】" + _cool_line(case.get("prev_cool")))
+        out.append("【上次冷却】" + _cool_line(case.get("prev_cool"), case.get("now")))
     out.append(
         f"【立案（不是证据）】谁提的：{bsafe(_who(case), 6)}；写的原因：{bsafe(case.get('why'), 40) or '没写'}"
     )
@@ -539,6 +559,8 @@ async def judge_block(case, llm, cool_hours=24, log=None):
         return dict(
             base, ok=False, why="法官超时", raw="", ms=int((time.time() - t0) * 1000)
         )
+    except SpendStop as e:  # v0.4.0：法官今天到上限 / 熔断中（外壳的花费账本）→ 没判成（照原因写，不写「调不通」）
+        return dict(base, ok=False, why=_short(e.why, 60), raw="", ms=int((time.time() - t0) * 1000))
     except Exception as e:
         return dict(
             base,
@@ -553,6 +575,6 @@ async def judge_block(case, llm, cool_hours=24, log=None):
     v = parse_block(raw, set(table), STAGE_VERDICTS[stage])
     if not v:
         if log:
-            log(f"拉黑庭：判词格式不对「{_short(raw, 60)}」→ 没判成")
+            log(f"拉黑庭：判词格式不对「{_short(raw, 20)}」→ 没判成")  # v0.4.0：日志里的预览 20 字（可能引着他的原话）
         return dict(base, ok=False, why="判词格式不对", raw=_short(raw, 200), ms=ms)
     return dict(base, **v, ok=True, raw=_short(raw, 300), ms=ms)
