@@ -185,7 +185,8 @@
   <div id="web-warn" class="warnbox hide"></div>
 
   <h2>教训</h2>
-  <p class="note">真错了才记（判断模型核对过、它确实错了；或者验证程序那种场合连着没过）。同一件事会合并；<span id="i-fade">-</span> 天没碰到、没用到就淡出（淡出的不再给模型看）。每一条都能改、能删（删要再确认一次）。</p>
+  <p class="note">真错了才记（判断模型核对过、它确实错了；或者验证程序那种场合连着没过）。同一件事会合并；<span id="i-fade">-</span> 天没碰到、没用到就淡出（淡出的不再给模型看）。每一条都能改、能删（删要再确认一次）。<br>
+  范围：事 = 到处用；人 = 只在附属人说话、或者有人 @ / 引用 / 提到他时用；群 = 只在记下它的那个群（私聊）里用。范围是判断模型核对时定的，拿不准就是「事」；可以在这里改，也能清掉附属人（清之前再确认一次）。</p>
   <div class="list" id="lessons"></div>
 
   <h2>最近的核对</h2>
@@ -250,6 +251,8 @@
   const CAP = { release: "不立案（照常回他）", cool: "只冷却（不开庭）" };
   const ROLE = { normal: "照常审", protect: "只走一审、不会被删除", skip: "不立案" };
   const FIELDS = [["when", "什么情况"], ["wrong", "错的说法"], ["right", "对的说法"], ["basis", "依据"], ["topic", "话题词"]];
+  const SCOPES = ["事", "人", "群"];
+  const SCOPE_TIP = "事 = 到处用；人 = 只在附属人说话、或者有人 @ / 引用 / 提到他时用；群 = 只在记下它的那个群（私聊）里用";
   const ST = { error: "错误", warn: "警告", ok: "正常", skip: "查不了" };
 
   // ───── 时间（按服务器的钟算「几分钟前」：WebUI 开在别的电脑上也对得上）─────
@@ -472,12 +475,20 @@
       : esc(x.when) + "：要" + esc(x.right);
     const form = FIELDS.map(([k, lab]) => '<label><span>' + lab + '</span><input type="text" data-f="' + k + '" value="' + esc(x[k] || "") + '"></label>').join("");
     const lock = S.d && S.d.masked && x.mask_edit;
+    // v0.4.1：范围（事 / 人 / 群）和附属人（人#编码；开着完整号码才是原号）；能改范围、能清掉附属人（清之前再确认一次）
+    const about = x.about_uid ? (x.about_name ? esc(x.about_name) + " " : "") + "(" + esc(x.about_uid) + ")" : "";
+    const scopeSel = fact && x.scope ? '<label title="' + esc(SCOPE_TIP) + '">范围 <select data-op="scope">' + SCOPES.map((s) =>
+      '<option value="' + s + '"' + (s === x.scope ? " selected" : "") + (s === "人" && !x.about_uid ? " disabled" : "") + ">" + s + "</option>").join("") +
+      "</select></label>" : "";
+    const aboutBtn = fact && x.about_uid && x.about_ref ? '<button class="danger" data-op="about_clear" data-ref="' + esc(x.about_ref) + '" title="先给你看会动哪些，确认了才清">清掉附属人</button>' : "";
     return '<div class="item' + (x.faded ? " faded" : "") + '" data-id="' + esc(x.id) + '"><div class="meta">' +
       '<span class="tag">' + esc(x.kind || "事实") + "</span>" + (x.faded ? '<span class="tag bad">已淡出</span>' : "") +
+      (fact && x.scope ? '<span class="tag' + (x.scope === "事" ? "" : " warn") + '" title="' + esc(SCOPE_TIP) + '">范围：' + esc(x.scope) + (x.scope === "群" && x.where ? "（" + esc(x.where) + "）" : "") + "</span>" : "") +
+      (about ? '<span>关于 <span class="who">' + about + "</span></span>" : "") +
       (x.private ? '<span class="tag">私聊里的</span>' : "") + "<span>" + when(x.last || x.t) + "</span>" +
       "<span>" + esc(x.n || 1) + " 次 · 给看过 " + esc(x.used || 0) + " 次</span>" +
       '<span class="who">' + esc(x.src || "") + "</span>" +
-      '<span class="right"><button data-op="edit"' + (lock ? ' disabled title="这一条里有打了码的字：先打开「显示完整号码」再改（不然存回去的就是打码的字）"' : "") + ">改</button>" +
+      '<span class="right">' + scopeSel + aboutBtn + '<button data-op="edit"' + (lock ? ' disabled title="这一条里有打了码的字：先打开「显示完整号码」再改（不然存回去的就是打码的字）"' : "") + ">改</button>" +
       '<button class="danger" data-op="del">删</button></span></div>' +
       '<div class="text">' + body + "</div>" + (x.basis ? '<div class="why">依据：' + esc(x.basis) + "</div>" : "") +
       '<div class="edit' + (S.editing === x.id ? " on" : "") + '">' + form +
@@ -693,7 +704,7 @@
   }
   function busy() {
     const a = document.activeElement;
-    return !!(S.editing || S.dlg || (a && a.tagName === "INPUT" && a.type === "text"));
+    return !!(S.editing || S.dlg || (a && ((a.tagName === "INPUT" && a.type === "text") || a.tagName === "SELECT")));
   }
 
   // ───── 「显示完整号码」：不存、5 分钟自动关 ─────
@@ -768,6 +779,7 @@
     if (op === "edit") { S.editing = id; item.querySelector(".edit").classList.add("on"); return; }
     if (op === "cancel") { S.editing = null; render(S.d); return; }
     if (op === "del") { await confirmAct({ op: "del", id: id }, b); return; }
+    if (op === "about_clear") { await confirmAct({ op: "about_clear", id: id, ref: b.dataset.ref }, b); return; }
     if (op === "save") {
       const fields = {};
       item.querySelectorAll("input[data-f]").forEach((i) => { if (i.value !== i.defaultValue) fields[i.dataset.f] = i.value; });
@@ -775,6 +787,16 @@
       const d = await act({ op: "edit", id: id, fields: fields }, b);
       if (d) { S.editing = null; applied(d); }
     }
+  });
+
+  // v0.4.1：改教训的范围（立即生效、改得回来；「人」要有附属人）
+  $("lessons").addEventListener("change", async (ev) => {
+    const sel = ev.target.closest("select[data-op=scope]");
+    if (!sel) return;
+    const item = sel.closest(".item");
+    const id = item && item.dataset.id;
+    const d = await act({ op: "scope", id: id, scope: sel.value }, sel);
+    if (d) applied(d); else render(S.d);
   });
 
   $("live").addEventListener("click", async (ev) => {

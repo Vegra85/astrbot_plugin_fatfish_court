@@ -107,6 +107,12 @@ v0.4.0 复查（11-27）：
     执行后记一条打码的审计（在哪：指令）；面板老接口（m）的删教训 / 删数据 / 撤销也要确认码
   「忘记我」：真删到了他的东西才清备份，只删里面有他的那几份备份；10 分钟里删过一次就先不再删
   核对没选模型（用对话模型）、每天上限还是默认的 200 → 按 CHECK_CHAT_MAX 算（统一做法一.3）
+v0.4.1（Mario 11-27：教训看情况主要对事或对人，少数只对一个群；判决能挂一个附属人）：
+  核对时给判断模型一段【候选的人】（_about_cands：指出这句的人、这句 @ 的人、被引用那条的发送者、最近对话里说过话的几个人，
+    最多 6 个；只给 人#编码 和名片），它多回 scope（事 / 人 / 群）、about（候选里的编号）；core/court.py 读得严
+  教训多存 scope、about_uid（原号，跟 uid 一样只在存档里）；回话请求里按范围给（core/lessons.py match：人 = 附属人在说话 /
+    这一轮 @、引用、提到他）；删数据时附属人是他的整条删；「/纠错 教训」、面板、日志里附属人打码（人#编码、名字首字）
+  面板：教训卡显示范围和附属人，op「scope」改范围（立即生效）、op「about_clear」清掉附属人（先预览 + 确认码；参数只认 ref，不收号码）
 """
 
 import asyncio
@@ -144,9 +150,9 @@ from .core.block_flow import (
 from .core.block_judge import STAGE1, STAGE2, STAGE_RE, TAG_OWN
 from .core.block_log import MsgLog, tag_of
 from .core.block_store import BlockStore, md
-from .core.court import SCREEN, STREAM_NOTE, Court, parse_screen, screen_input
+from .core.court import ABOUT_MAX, SCREEN, STREAM_NOTE, Court, parse_screen, screen_input
 from .core.files import scrub_backups, write_json_text
-from .core.lessons import EDITABLE, LessonStore
+from .core.lessons import EDITABLE, LessonStore, scope_of
 from .core.spend import (
     AFTER,
     COOL_SEC,
@@ -190,7 +196,7 @@ except Exception:
 
 PLUGIN_NAME = "astrbot_plugin_fatfish_court"
 # 不带 v（日志、体检、面板自己加「v」）；跟 metadata.yaml 的 version、CHANGELOG 第一节一起改（tests/test_contract.py、test_docs.py 对）
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 TAG = "[纠错]"  # 纠错庭的日志（跟原来的纠错插件一样）
 BTAG = "[法庭]"  # 拉黑庭 / 冒充核对 / 申诉的日志
 AIGUARD = "astrbot_plugin_fatfish_aiguard"
@@ -311,6 +317,9 @@ CK_DAILY_SEC = 24 * 3600  # court-C8：开着的时候每天再体检一次，�
 # v0.4.0 批 9（面板：统一骨架 + 默认打码 + 案子全貌 + 先预览再确认；court-03 / court-12 ② / court-09 ④，统一做法四、一.2、一.4）
 WEB_OPS = ("del", "edit", "forget", "unblock", "clear_cooled", "clear")  # action 的 op 白名单（老的 m 接口也只认这几个）
 CONFIRM_OPS = ("del", "forget", "unblock")  # 新面板（op 接口）里不可逆的：先回预览 + 确认码，带码再调一次才执行
+# v0.4.1：教训的范围 / 附属人（白名单里多这两个，只走新接口 op；老接口 m 不认）：scope 改范围立即生效（改得回来）；
+#   about_clear 清掉附属人（面板挂不回去 → 先预览 + 确认码）；指人只认 ref（u: + 12 个字母），不收号码
+LESSON_OPS = ("scope", "about_clear")
 CONFIRM_SEC = 60  # 确认码多久有效
 FULL_SEC = 300  # 「显示完整号码」页面上开着最多 5 分钟（自动关）；后端这么久里只记一行「面板打开了完整号码显示」
 AUDIT_KEY = "audit"  # state.json 里：面板做过的写操作（打码的：谁、在哪、做了什么），最多 AUDIT_MAX 条
@@ -938,6 +947,7 @@ class FatfishCourt(Star):
         except Exception:
             pass
         ns |= {str(x.get("name")) for x in self.lessons.lessons if isinstance(x, dict) and x.get("name")}
+        ns |= {str(x.get("about_name")) for x in self.lessons.lessons if isinstance(x, dict) and x.get("about_name")}  # v0.4.1
         ns |= {str(c_.get("name")) for c_ in self.court.log if isinstance(c_, dict) and c_.get("name")}
         for v in list(self.admin_names.values()):
             ns |= {str(x) for x in v or ()}
@@ -976,6 +986,73 @@ class FatfishCourt(Star):
                     for c in event.get_messages() or [] if isinstance(c, Comp.At)]
         except Exception:
             return []
+
+    @staticmethod
+    def _mentions(event):
+        """v0.4.1：这一轮 @ 了谁、引用了谁发的那条 → {号}（机器人自己、@全体 不算）：「人」的教训看这个（core/lessons.py match）"""
+        try:
+            sid = str(event.get_self_id() or "")
+        except Exception:
+            sid = ""
+        try:
+            comps = list(event.get_messages() or [])
+        except Exception:
+            comps = []
+        out = set()
+        for c in comps:
+            if isinstance(c, Comp.At):
+                q = str(getattr(c, "qq", "") or "")
+            elif isinstance(c, Comp.Reply):
+                q = str(getattr(c, "sender_id", "") or getattr(c, "qq", "") or "")
+            else:
+                continue
+            if q and q != sid and q.lower() != "all":
+                out.add(q)
+        return out
+
+    def _about_cands(self, event, case, conv):
+        """v0.4.1：核对时给判断模型的「这件事关于谁」候选（按这个顺序、去重、最多 ABOUT_MAX 个）：
+        指出这句的人 → 这句 @ 的人 → 这句引用的那条的发送者 → 最近对话里说过话的人（新的在前）。机器人自己、@全体 不算。
+        → [{"uid", "code"(人#编码), "name", "why"}]：uid 只留在内存里的这一案上，给判断模型的只有编码和名片（core/court.py about_text）。
+        两个人编码撞了（极少）：后来的那个不给（免得模型抄了编码认错人）"""
+        try:
+            sid = str(event.get_self_id() or "")
+        except Exception:
+            sid = ""
+        try:
+            comps = list(event.get_messages() or [])
+        except Exception:
+            comps = []
+        out, seen, codes = [], set(), set()
+
+        def add(u, name, why):
+            u = str(u or "").strip()
+            if not u or u == sid or u.lower() == "all" or u in seen or len(out) >= ABOUT_MAX:
+                return
+            try:
+                code = self.masker.uid(u)
+            except Exception:
+                return
+            if not code or code.endswith("#?") or code in codes:
+                return
+            seen.add(u)
+            codes.add(code)
+            nm = " ".join(str(name or "").split())
+            if not nm or nm == u:
+                ns = sorted(self.names.get(u) or ())
+                nm = ns[0] if ns else ""
+            out.append({"uid": u, "code": code, "name": short(nm, 16), "why": why})
+
+        add(case.get("uid"), case.get("name"), "指出这句的人")
+        for c in comps:
+            if isinstance(c, Comp.At):
+                add(getattr(c, "qq", ""), getattr(c, "name", ""), "这句 @ 的人")
+        for c in comps:
+            if isinstance(c, Comp.Reply):
+                add(getattr(c, "sender_id", "") or getattr(c, "qq", ""), getattr(c, "sender_nickname", ""), "这句引用的那条是他发的")
+        for x in reversed(list(self.chat.get(conv) or [])):
+            add(getattr(x, "uid", ""), getattr(x, "who", ""), "最近说过话")
+        return out
 
     @staticmethod
     def _origin(event):
@@ -1796,6 +1873,23 @@ class FatfishCourt(Star):
         v["note"] = "只算法庭自己调的模型，不含正常回话；拿不到 token 数的模型只记次数"
         return v
 
+    def _lesson_add_note(self, lid):
+        """v0.4.1：日志里「记了一条教训」后面那一小段：范围、关于谁（人#编码）、是不是并进了已有的一条（范围有没有变）"""
+        try:
+            la = self.lessons.last_add or {}
+            x = self.lessons.get(lid)
+            if not x or la.get("id") != lid:
+                return ""
+            sc = scope_of(x)
+            about = str(x.get("about_uid") or "")
+            s = f"范围：{sc}" + (f"，关于 {self._ul(about)}" if about else "")
+            if la.get("merged"):
+                was = la.get("was") or "事"
+                s = "并进了已有的一条；" + (f"范围 {was} → {sc}" if was != sc else s)
+            return f"（{s}）"
+        except Exception:
+            return ""
+
     async def _screen(self, case, chat, umo, event=None, ticket=None):
         """后台核对一案（ticket = 立案时占好的名额；没给 = 现在占，到上限 / 熔断就不核对）→ 结论 / None"""
         conv, uid = case["conv"], case["uid"]
@@ -1817,7 +1911,7 @@ class FatfishCourt(Star):
                 timeout=self._c("judge_timeout_sec", 30.0),
                 ticket=tk,
             )
-            v = parse_screen(raw)
+            v = parse_screen(raw, case.get("about_cands"))  # v0.4.1：about 只从这一案给模型的候选里认
             if web is not None and web_txt and v:
                 web["judge"] = v.get("web") or ""
             if not v:
@@ -1843,7 +1937,7 @@ class FatfishCourt(Star):
                 # v0.4.0 复查：判断模型的话常转述原话 → 跟原话预览一样 20 字、名字换成首字、长数字换掉
                 + (f"（对的是「{self._pv(v['right'])}」）" if v.get("right") else "")
                 + (f"（{self._pv(v['why'])}）" if v.get("why") else "")
-                + ("；记了一条教训" if lid else "")
+                + ("；记了一条教训" + self._lesson_add_note(lid) if lid else "")
                 + (self._web_line(web) if web is not None else "")
             )
             return v
@@ -2665,6 +2759,10 @@ class FatfishCourt(Star):
                     )
                 )
                 if quota:
+                    try:  # v0.4.1：「这件事关于谁」的候选（只在内存里的这一案上；给判断模型的只有 人#编码 和名片）
+                        r["about_cands"] = self._about_cands(event, r, conv)
+                    except Exception as e:
+                        self._oops("找「关于谁」的候选的时候", e)
                     self.court.start(conv, uid)
                     if (
                         self._spawn(
@@ -2957,7 +3055,8 @@ class FatfishCourt(Star):
                 self._bump("given")
                 logger.info(f"{TAG} 回「{who}」：核对结果给模型看")
         if self._on("lessons") and texts:
-            rows = self.lessons.match(conv, uid, texts, now, skip_case=case_id)
+            # v0.4.1：「人」的教训只在附属人在说话 / 这一轮 @、引用、提到他（他用过的名片）时给
+            rows = self.lessons.match(conv, uid, texts, now, skip_case=case_id, mentioned=self._mentions(event), names=self.names)
             if rows:
                 blocks.append(self.lessons.text(rows))
                 self.lessons.mark_used([x["id"] for x in rows], now)
@@ -3696,6 +3795,11 @@ class FatfishCourt(Star):
             for x in self.lessons.lessons
             if str(x.get("uid")) == uid and x.get("name")
         }
+        names |= {  # v0.4.1：教训的附属人是他时记下的名片
+            str(x.get("about_name"))
+            for x in self.lessons.lessons
+            if str(x.get("about_uid") or "") == uid and x.get("about_name")
+        }
         names |= {
             str(c.get("name"))
             for c in self.court.log
@@ -3842,6 +3946,7 @@ class FatfishCourt(Star):
         s |= set(self.msglog.users) | set(self.names) | set(self.admin_names)
         s |= {str(c.get("uid") or "") for c in self.court.log if isinstance(c, dict)}
         s |= {str(x.get("uid") or "") for x in self.lessons.lessons if isinstance(x, dict)}
+        s |= {str(x.get("about_uid") or "") for x in self.lessons.lessons if isinstance(x, dict)}  # v0.4.1：教训的附属人
         return {x for x in s if x.isdigit()}
 
     def _by_code(self, code):
@@ -4133,7 +4238,8 @@ class FatfishCourt(Star):
             def mt(s, n):
                 return self._mtext(s, n, nm)
 
-            head = f"[{x['id']}] {x.get('kind') or '事实'}"
+            sl = self._scope_line(raw.get(str(x.get("id"))) or {})  # v0.4.1：范围、附属人（打码：阿*（人#k3fa））
+            head = f"[{x['id']}] {x.get('kind') or '事实'}" + (f"（{sl}）" if sl else "")
             body = (
                 f"{mt(x.get('when'), 20)}：你说「{mt(x.get('wrong'), 20)}」→「{mt(x.get('right'), 20)}」"
                 if x.get("kind", "事实") == "事实"
@@ -5420,6 +5526,15 @@ class FatfishCourt(Star):
             **v,
         }
 
+    def _lessons_view(self):
+        """面板的教训（core view）；v0.4.1：范围是「群」的多一个「在哪」（群 <群号> / 私聊；打码那一份换成 群#编码）"""
+        v = self.lessons.view()
+        raw = {str(x.get("id")): x for x in self.lessons.lessons if isinstance(x, dict)}
+        for r in v.get("lessons") or []:
+            if r.get("scope") == "群":
+                r["where"] = self._where((raw.get(str(r.get("id"))) or {}).get("conv"))
+        return v
+
     def snapshot(self):
         pid = str(self.fc.get("judge_provider_id") or "").strip()
         cases = []
@@ -5452,7 +5567,7 @@ class FatfishCourt(Star):
             "checkup": self._ck_cache[1] if self._ck_cache else None,
             "today": dict(self._today()),
             "counts": self.lessons.counts(),
-            "lessons": self.lessons.view(),
+            "lessons": self._lessons_view(),
             "cases": cases,
             "live": live,
             "events": events,
@@ -5533,6 +5648,10 @@ class FatfishCourt(Star):
         for e in raw.get("live") or []:
             if isinstance(e, dict) and e.get("conv"):
                 e["cref"] = m.ref("c", e["conv"])
+        for e in (raw.get("lessons") or {}).get("lessons") or []:  # v0.4.1：教训的附属人 → 人#编码 + 按钮用的 ref
+            if isinstance(e, dict) and e.get("about_uid"):
+                e["about"] = m.uid(e["about_uid"])
+                e["about_ref"] = m.ref("u", e["about_uid"])
 
     @staticmethod
     def _mname(name, uid=""):
@@ -5586,6 +5705,8 @@ class FatfishCourt(Star):
                 take(e)
         for e in (raw.get("lessons") or {}).get("lessons") or []:
             take(e, "")
+            if isinstance(e, dict) and (e.get("about_uid") or e.get("about_name")):  # v0.4.1：附属人的名片
+                take({"name": e.get("about_name"), "uid": e.get("about_uid")})
         for k in ("cases", "live", "events"):
             for e in raw.get(k) or []:
                 take(e)
@@ -5595,6 +5716,10 @@ class FatfishCourt(Star):
                 names |= {str(x) for x in self.msglog.names_of(u)}
             except Exception:
                 pass
+        try:  # v0.4.1：自由文字里提到的别的群友（教训的附属人清掉以后内容里还写着他、原话里提到的第三个人）—— 认得的名字都换
+            names |= set(self._known_names())
+        except Exception:
+            pass
         bot = {str(x).lower() for x in set(RESERVED_NAMES) | self._blist("bot_names")}
         nn = str(self.bc.get("notice_name", "") or "").strip()
         if nn:
@@ -5660,6 +5785,11 @@ class FatfishCourt(Star):
             texts(x, (("text", 60), ("state", 80)))
         for x in (out.get("lessons") or {}).get("lessons") or []:
             x["name"] = self._mname(x.get("name"))
+            au = str(x.get("about_uid") or "")  # v0.4.1：附属人 → 人#编码、名字首字；「在哪」→ 群#编码
+            x["about_uid"] = m.uid(au) if au else ""
+            x["about_name"] = self._mname(x.get("about_name"), au)
+            if "where" in x:
+                x["where"] = self._mwhere(x.get("where"))
             texts(x, (("src", 80),))
             changed = False
             for f in EDITABLE:
@@ -5957,10 +6087,28 @@ class FatfishCourt(Star):
         return self._op_who(body)
 
     def _lesson_names(self, x):
-        ns = {str(x.get("name") or "")}
-        for u in list(x.get("uids") or []) + [x.get("uid")]:
+        ns = {str(x.get("name") or ""), str(x.get("about_name") or "")}  # v0.4.1：附属人的名片也换成首字
+        for u in list(x.get("uids") or []) + [x.get("uid"), x.get("about_uid")]:
             ns |= {str(n) for n in self.names.get(str(u or ""), ())}
         return sorted({n for n in ns if len(n) >= 2}, key=lambda s: -len(s))
+
+    def _about_who(self, x):
+        """v0.4.1：教训的附属人在指令回复 / 面板预览里怎么写：「阿*（人#k3fa）」；没有 → \"\"（只用打码的写法，不出原号）"""
+        u = str((x or {}).get("about_uid") or "")
+        if not u:
+            return ""
+        try:
+            return self.masker.who(str(x.get("about_name") or ""), u)
+        except Exception:
+            return "人#?"
+
+    def _scope_line(self, x):
+        """v0.4.1：教训的范围那一小段（指令回复、面板预览共用；格式教训 → \"\"）：「范围：人，关于 阿*（人#k3fa）」"""
+        sc = scope_of(x)
+        if not sc:
+            return ""
+        who = self._about_who(x)
+        return f"范围：{sc}" + (f"，关于 {who}" if who else "")
 
     def _lesson_preview(self, lid):
         x = self.lessons.get(lid)
@@ -5971,11 +6119,26 @@ class FatfishCourt(Star):
             body = f"说「{self._mt(x.get('wrong'), nm, 30)}」→ 对的是「{self._mt(x.get('right'), nm, 30) or '（没写）'}」"
         else:
             body = f"{self._mt(x.get('when'), nm, 30)}：要{self._mt(x.get('right'), nm, 30)}"
+        sl = self._scope_line(x)  # v0.4.1
         return {
             "title": f"删掉教训 {lid}？",
-            "lines": [f"{x.get('kind') or '事实'}：{body}", f"记过 {x.get('n') or 1} 次、给模型看过 {x.get('used') or 0} 次",
-                      "删了找不回来（同样的错它以后可能再犯）"],
+            "lines": [f"{x.get('kind') or '事实'}：{body}"] + ([sl] if sl else [])
+            + [f"记过 {x.get('n') or 1} 次、给模型看过 {x.get('used') or 0} 次", "删了找不回来（同样的错它以后可能再犯）"],
         }
+
+    def _about_preview(self, lid):
+        """v0.4.1 面板「清掉附属人」先预览：清谁、范围会不会跟着变"""
+        x = self.lessons.get(lid)
+        if x is None:
+            return {"bad": f"没有编号是 {fk.clip(lid, 12)} 的教训"}
+        who = self._about_who(x)
+        if not who:
+            return {"bad": f"教训 {lid} 没有附属人"}
+        lines = [f"附属人：{who}"]
+        if x.get("scope") == "人":
+            lines.append("这条的范围是「人」：没有附属人就用不上了，范围跟着改成「事」（到处用）；不想到处用，清完再改成「群」或者删掉")
+        lines.append("清掉了在面板上挂不回去（以后再核对出同一件事、又认出关于谁，会重新挂上）")
+        return {"title": f"清掉教训 {lid} 的附属人？", "lines": lines}
 
     def _forget_preview(self, uid, shown):
         """「删数据」先预览：两个庭各会动几条（只读，什么都不删）"""
@@ -6071,8 +6234,10 @@ class FatfishCourt(Star):
         """新面板的写操作 {op, …}：op 白名单；改教训、清掉冷却过、放开纠错状态立即生效；删教训 / 删某人数据 / 撤销：
         第一次只回预览（会动哪些、多少条）+ 60 秒确认码，带确认码再调一次才执行（统一做法一.4）"""
         op = str(body.get("op") or "")
-        if op not in WEB_OPS:
+        if op not in WEB_OPS + LESSON_OPS:
             return {"status": "error", "message": f"不认识的操作：{fk.clip(op, 20)}"}
+        if op in LESSON_OPS:
+            return self._lesson_op(op, body, full, who)
         if op == "edit":
             lid = str(body.get("id") or "")
             fields = body.get("fields") if isinstance(body.get("fields"), dict) else {}
@@ -6115,6 +6280,50 @@ class FatfishCourt(Star):
         if why:
             return {"status": "error", "message": why}
         return self._op_run(op, tgt, shown, who, full)
+
+    def _lesson_op(self, op, body, full, who):
+        """v0.4.1 面板：教训的范围 / 附属人。
+        scope {id, scope: 事 / 人 / 群} → 立即改（改得回来；「人」要这条有附属人）；
+        about_clear {id, ref: 附属人的 ref, code?} → 第一次只回预览 + 60 秒确认码，带码再调才清（清了面板挂不回去）；
+        指人只认 ref（u: + 12 个字母）、得是这条现在的附属人（页面放久了、附属人变了 → 不清）；带号码的 uid 不收"""
+        lid = str(body.get("id") or "").strip()
+        x = self.lessons.get(lid) if lid else None
+        if x is None:
+            return {"status": "error", "message": f"没有编号是 {fk.clip(lid, 12) or '（空）'} 的教训"}
+        if op == "scope":
+            sc = str(body.get("scope") or "").strip()
+            ok, why = self.lessons.set_scope(lid, sc)
+            if not ok:
+                return {"status": "error", "message": f"没改成：{why}"}
+            self._audit_add(f"把教训 {lid} 的范围改成「{sc}」", who, TAG)
+            return self._ok(f"教训 {lid} 的范围改成「{sc}」了", full)
+        if body.get("uid") not in (None, ""):
+            return {"status": "error", "message": "清掉附属人只认页面上的按钮（ref），不收号码"}
+        about = str(x.get("about_uid") or "")
+        if not about:
+            return {"status": "error", "message": f"教训 {lid} 没有附属人"}
+        ref = str(body.get("ref") or "").strip()
+        try:
+            same = bool(ref) and ref == self.masker.key("u", about)
+        except Exception:
+            same = False
+        if not same:
+            return {"status": "error", "message": "附属人对不上（页面太久没刷新，或者已经变了）：刷新一下再点"}
+        code = str(body.get("code") or "").strip()
+        if not code:
+            pv = self._about_preview(lid)
+            if pv.get("bad"):
+                return {"status": "error", "message": pv["bad"]}
+            pv.update(op=op, code=self._confirm_new(op, lid), sec=CONFIRM_SEC, ok="确认清掉")
+            return {"status": "ok", "data": {"confirm": pv, "msg": ""}}
+        why = self._confirm_take(code, op, lid)
+        if why:
+            return {"status": "error", "message": why}
+        ok, why, moved = self.lessons.clear_about(lid)
+        if not ok:
+            return {"status": "error", "message": f"没清成：{why}"}
+        self._audit_add(f"清掉了教训 {lid} 的附属人（{self.masker.uid(about)}）" + ("，范围改成「事」" if moved else ""), who, TAG)
+        return self._ok(f"清掉了教训 {lid} 的附属人" + ("（范围跟着改成「事」）" if moved else ""), full)
 
     def _ok(self, msg, full=False):
         """写操作成功的回执 + 最新的 state（默认打码；请求里带 full=1 → 原号结构）"""
