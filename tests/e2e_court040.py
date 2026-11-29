@@ -605,6 +605,7 @@ async def main():
     finally:
         await bot.close()
         await llm.stop()
+    k.check_own_dir(bot.root)  # v0.4.2：插件只读写 data/plugin_data/<插件名>/（关了 AstrBot 再看）
     k.finish([bot.root])
 
 

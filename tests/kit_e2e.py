@@ -118,6 +118,29 @@ def privacy_hits(text, nums, names, groups=()):
     return out + [n for n in names if n in s]
 
 
+def outside_own_dir(root, pname=None):
+    """v0.4.2（插件市场规则：插件只读写 data/plugin_data/<插件名>/）：跑完以后临时 AstrBot 的 data/plugin_data 下
+    除了本插件的目录、装在这个 AstrBot 里的别的插件（data/plugins/ 下的目录名：旁观者、兄弟插件…）各自的目录以外还有什么 → [名字…]
+    （fatfish_common 不是哪个插件的目录名：建了就算）"""
+    pname = pname or PNAME
+    pd = Path(root) / "data" / "plugin_data"
+    if not pd.is_dir():
+        return []
+    pl = Path(root) / "data" / "plugins"
+    others = {p.name for p in pl.iterdir() if p.is_dir()} if pl.is_dir() else set()
+    return sorted(x.name for x in pd.iterdir() if x.name != pname and x.name not in others)
+
+
+def check_own_dir(root, pname=None):
+    """e2e 收尾：盐在本插件自己的数据目录里、plugin_data 下没有本插件建出来的别的目录或文件"""
+    pname = pname or PNAME
+    pd = Path(root) / "data" / "plugin_data"
+    extra = outside_own_dir(root, pname)
+    check((pd / pname / "fishkit_mask_salt.txt").is_file() and not extra,
+          "只写自己的目录：盐在 data/plugin_data/<本插件>/ 里，plugin_data 下没有别的目录或文件（没建 fatfish_common）",
+          {"多出来的": extra, "plugin_data 下": sorted(x.name for x in pd.iterdir()) if pd.is_dir() else []})
+
+
 def err_text(s):
     """这句是 AstrBot 自己的报错文案吗（模型出错时它替模型发的那句）"""
     t = str(s or "")

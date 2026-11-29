@@ -113,6 +113,10 @@ v0.4.1（Mario 11-27：教训看情况主要对事或对人，少数只对一个
   教训多存 scope、about_uid（原号，跟 uid 一样只在存档里）；回话请求里按范围给（core/lessons.py match：人 = 附属人在说话 /
     这一轮 @、引用、提到他）；删数据时附属人是他的整条删；「/纠错 教训」、面板、日志里附属人打码（人#编码、名字首字）
   面板：教训卡显示范围和附属人，op「scope」改范围（立即生效）、op「about_clear」清掉附属人（先预览 + 确认码；参数只认 ref，不收号码）
+v0.4.2（11-29，插件市场审核：插件只读写自己的 data/plugin_data/<插件名>/）：
+  打码的盐只存本插件的数据目录（fishkit 1.1.2 Masker.from_dir(data_dir)），不再用 plugin_data/fatfish_common
+    （老的那份不读、不删、不迁移）；同一个人在各个鱼力max 插件里编号不一样了
+  认 AI：只问它的公开方法 is_bot；它没装 / 没开 → 当不知道（不再去读它目录里的 state.json）
 """
 
 import asyncio
@@ -196,7 +200,7 @@ except Exception:
 
 PLUGIN_NAME = "astrbot_plugin_fatfish_court"
 # 不带 v（日志、体检、面板自己加「v」）；跟 metadata.yaml 的 version、CHANGELOG 第一节一起改（tests/test_contract.py、test_docs.py 对）
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 TAG = "[纠错]"  # 纠错庭的日志（跟原来的纠错插件一样）
 BTAG = "[法庭]"  # 拉黑庭 / 冒充核对 / 申诉的日志
 AIGUARD = "astrbot_plugin_fatfish_aiguard"
@@ -275,7 +279,6 @@ _LIVE = None
 FRIEND_MODE = {"off": "不删", "shadow": "只提醒", "auto": "真删"}
 WIPE_MODE = {"off": "不清", "shadow": "只提醒", "auto": "真清"}
 # v0.4.0 隐私（court-12）+ 指令里指人（court-05）
-COMMON_DIR = "fatfish_common"  # 鱼力max 九个插件共用的盐放在 plugin_data/fatfish_common（同一个人在每个插件里编号一样）
 RAW_MIN = 30  # 排障显示原号：开着超过 30 分钟就当关了（配置先关再开才重新计时）
 SNAP_SEC = 600  # 「/法庭 名单」的序号 10 分钟内有效（按发指令的管理员 + 这个对话记）
 # v0.4.0 花费账本 + 状态落盘 + 时区（court-23 / court-C4，统一做法一.3、一.5）
@@ -638,7 +641,7 @@ class _IO:
 
     @property
     def masker(self):
-        """v0.4.0：打码用的（fishkit 的 Masker，九个插件共用一份盐）"""
+        """v0.4.0：打码用的（fishkit 的 Masker；v0.4.2 起盐只存本插件自己的数据目录）"""
         return self.s.masker
 
     def show_raw(self):
@@ -662,11 +665,11 @@ class FatfishCourt(Star):
         except Exception:
             self.data_dir = Path(os.getcwd()) / "data" / "plugin_data" / PLUGIN_NAME
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        # v0.4.0 隐私（court-12）：日志、指令回复里的 QQ 号 → 人#编码（加盐 HMAC；盐九个插件共用，写不了退回本插件自己的目录）
+        # v0.4.0 隐私（court-12）：日志、指令回复里的 QQ 号 → 人#编码（加盐 HMAC）。
+        # v0.4.2：盐只存本插件自己的数据目录（插件市场规则：只读写 data/plugin_data/<插件名>/）—— 同一个群 / 人在各个鱼力max 插件里
+        #   编号不一样；老版本放在 plugin_data/fatfish_common 的那份不读、不删、不迁移。写不了 → 只在内存里（重启后编号会变）
         try:
-            self.masker = fk.Masker.from_dir(
-                self.data_dir, shared_dir=self.data_dir.parent / COMMON_DIR
-            )
+            self.masker = fk.Masker.from_dir(self.data_dir)
         except Exception:
             self.masker = fk.Masker()
         self._raw = fk.TimedSwitch(
@@ -728,7 +731,6 @@ class FatfishCourt(Star):
         self._writing = None  # 存档循环正在线程里写盘的那一下（关插件时先等它写完）
         self._sync_saves = 0  # state.json 马上写过几次（线程写盘期间又马上写过 → 线程回来以后再写一次最新的）
         self._closed = False
-        self._ai_cache = (0.0, set())
         self._fake = {}  # (对话, QQ) → (时间, 冒充核对的结果, 名字)：这一轮给模型看
         self._gate_log = {}
         self._pid = ""  # 最近见到的 QQ 平台 id（通知管理员、调 QQ 接口用）
@@ -1481,26 +1483,15 @@ class FatfishCourt(Star):
         return getattr(md_, "star_cls", None)
 
     def _is_ai(self, uid):
-        """认 AI 插件认出来的别人家的机器人：先问它（公开方法 is_bot），没装 / 没开就读它存的 state.json"""
+        """认 AI 插件认出来的别人家的机器人：只问它的公开方法 is_bot。
+        v0.4.2：它没装 / 没开 / 问不通 → 当不知道（False，按人算）—— 不再去读它数据目录里的 state.json（插件市场规则：只读写自己的目录）"""
         fn = getattr(self._peer(AIGUARD), "is_bot", None)
-        if callable(fn):
-            try:
-                return bool(fn(str(uid)))
-            except Exception:
-                pass
-        p = self.data_dir.parent / AIGUARD / "state.json"
-        try:
-            mt = p.stat().st_mtime
-        except OSError:
+        if not callable(fn):
             return False
-        if mt != self._ai_cache[0]:
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-                bots = {str(k) for k in ((d or {}).get("bots") or {})}
-            except Exception:
-                bots = set()
-            self._ai_cache = (mt, bots)
-        return str(uid) in self._ai_cache[1]
+        try:
+            return bool(fn(str(uid)))
+        except Exception:
+            return False
 
     def _admins(self):
         try:

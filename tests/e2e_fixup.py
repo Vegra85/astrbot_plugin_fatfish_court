@@ -100,6 +100,20 @@ def check(cond, msg, why=""):
     return bool(cond)
 
 
+def check_own_dir():
+    """v0.4.2（插件市场规则：插件只读写 data/plugin_data/<插件名>/）：关了 AstrBot 以后看临时目录的 data/plugin_data ——
+    盐在本插件自己的目录里；除了本插件、装在这个 AstrBot 里的别的插件（data/plugins/ 下的目录名）各自的目录，没有别的
+    （fatfish_common 不是哪个插件的目录名：建了就算）"""
+    pd = ROOT / "data" / "plugin_data"
+    pl = ROOT / "data" / "plugins"
+    others = {p.name for p in pl.iterdir() if p.is_dir()} if pl.is_dir() else set()
+    have = sorted(x.name for x in pd.iterdir()) if pd.is_dir() else []
+    extra = [n for n in have if n != PNAME and n not in others]
+    check((pd / PNAME / "fishkit_mask_salt.txt").is_file() and not extra,
+          "只写自己的目录：盐在 data/plugin_data/<本插件>/ 里，plugin_data 下没有别的目录或文件（没建 fatfish_common）",
+          {"多出来的": extra, "plugin_data 下": have})
+
+
 def free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -1439,6 +1453,7 @@ async def main():
         await runner.cleanup()
         log.close()
 
+    check_own_dir()
     ok = sum(1 for c, _ in RES if c)
     bad = [m for c, m in RES if not c]
     print("\n" + "=" * 60)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """隐私打码（court-12）+ 指令里指人五种写法（court-05）的单测（不用装 AstrBot，几秒钟）：python tests/test_privacy.py [插件目录 默认上一层]
-测：① 打码函数（日志里的人 / 场合 / 会话 / 原话预览）没有 5 位以上的数、没有完整名字，同一个号两次编码一样，九个插件共用一份盐；
+测：① 打码函数（日志里的人 / 场合 / 会话 / 原话预览）没有 5 位以上的数、没有完整名字，同一个号两次编码一样，盐只存本插件自己的数据目录（v0.4.2）；
 ② 拉黑庭用假 IO 走一遍 立案 → 一审冷却 → 冷却中收证据 → 再审 → 申诉：io.log 的每一行都没有测试号码和名字，
    io.notify 发给管理员的照旧带原号（跟 e2e 的「/法庭 撤销 10001」对得上）；
 ③ 指令回复（名单 / 案子 / 申诉 / 状态、/纠错 状态）：群里只列本群的、全打码；私聊里的 AstrBot 管理员看全部、照样打码；
@@ -143,14 +143,18 @@ def mkflow(io, scfg=None):
 
 # ═══════════════ ① 打码函数 ═══════════════
 print("[① 打码函数：人 / 场合 / 会话 / 原话预览]")
-common = Path(tempfile.mkdtemp())
-m1 = fk.Masker.from_dir(Path(tempfile.mkdtemp()) / "court", shared_dir=common)
-m2 = fk.Masker.from_dir(Path(tempfile.mkdtemp()) / "alive", shared_dir=common)
-check(m1.uid(A) == m1.uid(A) == m2.uid(A) and m1.gid(G1) == m2.gid(G1) and m1.uid(A) != m1.uid(B),
-      "同一个号两次编码一样；两个插件共用一份盐（fishkit 默认的盐文件名）→ 编码也一样；不同的号不一样",
-      (m1.uid(A), m2.uid(A), m1.uid(B)))
-check(any(p.name == "fishkit_mask_salt.txt" for p in common.iterdir()), "共用盐写在 fatfish_common 下（文件名用 fishkit 默认的）",
-      [p.name for p in common.iterdir()])
+# v0.4.2（插件市场规则：插件只读写 data/plugin_data/<插件名>/）：盐只存本插件自己的数据目录，不再共用 fatfish_common
+pdata = Path(tempfile.mkdtemp())  # 当成 AstrBot 的 data/plugin_data
+m1 = fk.Masker.from_dir(pdata / "astrbot_plugin_fatfish_court")
+m1b = fk.Masker.from_dir(pdata / "astrbot_plugin_fatfish_court")  # 重启：读回同一份盐
+m2 = fk.Masker.from_dir(pdata / "astrbot_plugin_fatfish_alive")
+check(m1.uid(A) == m1.uid(A) == m1b.uid(A) and m1.gid(G1) == m1b.gid(G1) and m1.uid(A) != m1.uid(B),
+      "同一个号两次编码一样、重启读回同一份盐编码不变；不同的号不一样", (m1.uid(A), m1b.uid(A), m1.uid(B)))
+check(m1.key("u", A) != m2.key("u", A) and m1.key("g", G1) != m2.key("g", G1),
+      "两个插件各存各的盐 → 同一个号编码不一样（v0.4.2 起不再共用一份盐）", (m1.key("u", A), m2.key("u", A)))
+check((pdata / "astrbot_plugin_fatfish_court" / "fishkit_mask_salt.txt").is_file()
+      and sorted(p.name for p in pdata.iterdir()) == ["astrbot_plugin_fatfish_alive", "astrbot_plugin_fatfish_court"],
+      "盐写在本插件自己的数据目录（文件名用 fishkit 默认的）；plugin_data 下没有 fatfish_common", sorted(p.name for p in pdata.iterdir()))
 io0 = FakeIO(masker=m1)
 _st, _ml, fl0 = mkflow(io0)
 outs = {
@@ -247,8 +251,8 @@ async def main_tests():
     check(isinstance(star.masker, MAIN.fk.Masker) and getattr(star.flow.io, "masker", None) is star.masker
           and star.flow._mk() is star.masker,
           "外壳接上了 fishkit：Masker 经 _IO 交给拉黑庭", type(star.masker))
-    check((star.data_dir.parent / "fatfish_common" / "fishkit_mask_salt.txt").is_file(),
-          "盐放在 plugin_data/fatfish_common（九个插件共用，文件名用 fishkit 默认的）")
+    check((star.data_dir / "fishkit_mask_salt.txt").is_file() and not (star.data_dir.parent / "fatfish_common").exists(),
+          "盐放在本插件自己的数据目录（文件名用 fishkit 默认的）；没建 plugin_data/fatfish_common（v0.4.2）")
     outs = {"人": star._wl(NA, A), "名字": star._nl(NA, A), "没名片的人": star._nl(A, A), "号": star._ul(A)}
     check(not [v for v in outs.values() if leaks(v)] and outs["名字"] == "阿*" and outs["没名片的人"].startswith("人#"),
           "外壳的打码：名字留首字、没名片的写人#编码", outs)
@@ -424,6 +428,32 @@ async def main_tests():
     check(lines and not bad, f"这一段外壳打的 {len(lines)} 行日志里没有测试号码、名字、5 位以上的数", bad[:3])
     for s_ in (star, star_g, star_n, star_y):
         await s_.terminate()
+
+    # ── v0.4.2（插件市场规则：插件只读写 data/plugin_data/<插件名>/）──
+    # 假 StarTools.get_data_dir 给的是「新临时目录 / 插件名」：它的上一层就当 plugin_data
+    outside = {s_.data_dir.parent.name: sorted(x.name for x in s_.data_dir.parent.iterdir())
+               for s_ in (star, star_f, star_g, star_n, star_y)}
+    check(outside and all(v == [MAIN.PLUGIN_NAME] for v in outside.values()),
+          "跑完立案 / 名单 / 忘记 / 删数据 / 通知 / 关插件：plugin_data 下只有本插件自己的目录（没建 fatfish_common，也没碰别的）", outside)
+    check(not hasattr(MAIN, "COMMON_DIR"), "main.py 里没有 fatfish_common 的常量了")
+    ctx_ai, s_ai = mkstar()
+    ag = s_ai.data_dir.parent / MAIN.AIGUARD
+    ag.mkdir()
+    (ag / "state.json").write_text(json.dumps({"bots": {AI: {"name": "别家机器人"}}}), encoding="utf-8")
+    check(s_ai._is_ai(AI) is False, "认 AI 没装：当不知道（按人算）—— 它目录里的 state.json 写着这个号也不去读", s_ai._is_ai(AI))
+    cls_ai = types.SimpleNamespace(is_bot=lambda u: str(u) == AI)
+    ctx_ai.get_registered_star = lambda n: types.SimpleNamespace(activated=True, star_cls=cls_ai) if n == MAIN.AIGUARD else None
+    check(s_ai._is_ai(AI) is True and s_ai._is_ai(A) is False, "认 AI 开着：问它的公开方法 is_bot")
+    ctx_ai.get_registered_star = lambda n: types.SimpleNamespace(activated=False, star_cls=cls_ai) if n == MAIN.AIGUARD else None
+    check(s_ai._is_ai(AI) is False, "认 AI 装了没开：当不知道（不读它的文件）")
+
+    def _boom(u):
+        raise RuntimeError("坏了")
+
+    ctx_ai.get_registered_star = lambda n: (types.SimpleNamespace(activated=True, star_cls=types.SimpleNamespace(is_bot=_boom))
+                                            if n == MAIN.AIGUARD else None)
+    check(s_ai._is_ai(AI) is False, "认 AI 的 is_bot 抛错：当不知道、不报错")
+    await s_ai.terminate()
 
     # ── ⑥ 日志兜底 + 排障显示原号 ──
     class FakeLogger:
