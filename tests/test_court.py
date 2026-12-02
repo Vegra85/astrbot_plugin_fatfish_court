@@ -81,13 +81,14 @@ PVER = MVER.group(1) if MVER else "?"
 # ═══════════════ 1 配置 / 元数据 / 钩子 ═══════════════
 print("[1 配置 / 元数据 / 钩子]")
 check(
-    set(SCHEMA) == {"court", "fixup", "block", "guard", "appeal"},
-    "配置分组：总开关 / 纠错庭 / 拉黑庭 / 冒充核对 / 申诉",
+    set(SCHEMA) == {"court", "fixup", "block", "guard", "appeal", "show_section"},
+    "配置分组：总开关 / 纠错庭 / 拉黑庭 / 冒充核对 / 申诉（v0.5.0 最外层另有「还要调别的」下拉框）",
     list(SCHEMA),
 )
 miss = [
     f"{g}.{k}"
     for g, sec in SCHEMA.items()
+    if sec.get("type") == "object"
     for k, v in sec["items"].items()
     if not v.get("description") or "hint" not in v or "type" not in v
 ]
@@ -1630,6 +1631,8 @@ need = [
     "LICENSE",
     "README.md",
     "CHANGELOG.md",
+    "docs/详细说明.md",
+    "docs/CHANGELOG_更早.md",
     "logo.png",
     "core/__init__.py",
     "core/block_judge.py",

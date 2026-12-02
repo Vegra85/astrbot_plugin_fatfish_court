@@ -4,18 +4,23 @@
 统一做法四、一.2、一.4）的单测（不用装 AstrBot、不连外网，几秒钟）：python tests/test_panel.py [插件目录 默认上一层]
 测：① 接口：有 astrbot.api.web 才注册，四个：state / doctor / spend（GET）、action（POST）
    ② state 默认打码：整份 JSON 里搜不到任何测试号码、名字、群号；名单的键是 ref、uid 写成 人#、群写成 群#、名字只留首字、原话截到 60 字；
-      打了码的教训标 mask_edit（不能拿打码的字去改）；带着骨架要的：AstrBot 版本、今天的卡片（至少「今天调模型 n / 上限」）、哪里不对、面板操作记录
-   ③ state?full=1：跟原来一样的结构（原号作键、uid 原样），多一个 ref；记一行「面板打开了完整号码显示」（不带号码；5 分钟里只记一行，open=1 再记）
-   ④ doctor：三.2 的结构；60 秒缓存；force=1 重查（10 秒以内的照用）
-   ⑤ spend：每个用途一行（次数 / 上限、token、估算花费、7 天 / 30 天、失败 / 熔断、到上限以后做什么、上限去哪改）
+      打了码的教训标 mask_edit（不能拿打码的字去改）；带着面板要的：AstrBot 版本、今天的卡片（至少「今天调模型 n / 上限」）、面板操作记录；
+      v0.5.0 起不再带「哪里不对」那张表（页签没了，在 README「常见问题」）
+   ③ state?full=1：跟原来一样的结构（原号作键、uid 原样），多一个 ref；记一行「面板打开了完整号码显示」（不带号码；5 分钟里只记一行，
+      open=1 / fresh=1（共用面板外壳发的）再记）
+   ④ doctor：三.2 的结构 + 十.1 的五级 summary、headline、peers、要处理 / 建议带 faq；60 秒缓存；refresh=1（老写法 force=1）重查（10 秒以内的照用）
+   ⑤ spend：每个用途一行（次数 / 上限、token、估算花费、7 天 / 30 天、失败 / 连续失败先停、到上限以后做什么、上限去哪改）；
+      面板外壳要的 brief / rows（四列）/ money（约 ¥x）/ notes
    ⑥ action 新接口（op）：白名单；参数用 ref；删教训 / 删某人数据 / 撤销 先回预览 + 60 秒确认码（预览什么都不改），带码再调才执行，
       码对不上 / 过期 / 用过 → 不执行；执行后记一条打码审计；撤销的预览写清会不会私聊告诉他（真的会就真的发了）；清掉只清冷却过
    ⑦ action 老接口：m=edit / clear / clear_cooled 照旧立即生效；m=del / forget / unblock 跟新接口一样先回预览 + 确认码、带码再调才执行
       （11-27 复查第 17 条，统一做法一.4）；回执回显管理员自己填的号；ref 也认
    ⑧ 案子全貌：quotes（每句 ≤60 字）、model、ms、每次再审的 result / why / verdict / friend / wipe；立案记录（tries）带没立成的原因
       （管理员 / 认 AI / 到上限 / 对不上是谁 / 每小时上限；后两种是这一批外壳新记的）
-   ⑨ 页面：不引外网资源、不用 localStorage / sessionStorage、不用 window.confirm（插件页 sandbox 没有 allow-modals）、内联脚本过语法检查
-      （有 node 用 node --check，有 deno 用 deno 解析一遍，都没有就跳过）、该有的字和骨架都在
+   ⑨ 页面（v0.5.0 起用共用的面板外壳 fishkit_panel.js，统一做法十.2）：index.html 只引同目录的 fishkit_panel.js、调 FishPanel.mount；
+      不引外网资源、不用 localStorage / sessionStorage、不用 window.confirm（插件页 sandbox 没有 allow-modals）、内联脚本过语法检查
+      （有 node 用 node --check，有 deno 用 deno 解析一遍，都没有就跳过）；页签只剩 总览 / 拉黑庭 / 纠错庭（没有体检、花费、哪里不对）；
+      「最有用的那一块」= 现在不理的人（冷却中 + 永久不理，带「撤销」）；「这一阵」（先不立案 / 先别核对）；今天、跟默认不一样的设置是折叠块
 号码都是编的 5 位数，名字都是编的（阿木、小橙子、老王、大刘、小雨、阿青、管理员甲）。"""
 
 import asyncio
@@ -255,11 +260,11 @@ async def main_tests():
           "今天的卡片：今天调模型 n / 上限、今天开庭 n / 上限、永久不理 / 冷却中几个", cards)
     check(isinstance(dd.get("tz_off"), int) and dd.get("tz") == MAIN.clock.label(), "钟点按 AstrBot 的时区写：带时区名和偏移（秒）",
           (dd.get("tz"), dd.get("tz_off")))
-    check(dd.get("version") == MAIN.VERSION and "astrbot" in dd and isinstance(dd.get("now"), float)
-          and [x["symptom"] for x in dd.get("troubles") or []] == [x["symptom"] for x in cu.TROUBLES]
-          and isinstance(dd.get("audit"), list) and dd.get("conf_where") == MAIN.CONF_WHERE and dd.get("full_sec") == 300,
-          "骨架要的：版本、AstrBot 版本、服务器时间、「哪里不对」表（就是 checkup.TROUBLES）、面板操作记录、去哪改配置、完整号码几秒自动关",
-          {k: dd.get(k) for k in ("version", "astrbot", "conf_where", "full_sec")})
+    check(dd.get("version") == MAIN.VERSION and "astrbot" in dd and isinstance(dd.get("now"), float) and "troubles" not in dd
+          and isinstance(dd.get("audit"), list) and dd.get("conf_where") == MAIN.CONF_WHERE and dd.get("full_sec") == 300
+          and dd.get("all") is True and isinstance(dd.get("cards"), dict),
+          "面板要的：版本、AstrBot 版本、总开关（all：外壳顶栏「已停用」看它）、服务器时间、面板操作记录、去哪改配置、完整号码几秒自动关；"
+          "不再带「哪里不对」那张表", {k: dd.get(k) for k in ("version", "astrbot", "conf_where", "full_sec", "all")})
     check(not [x for x in logs_since(n0) if "完整号码" in x], "默认的 state 不记「打开了完整号码」")
 
     # ── ③ full=1 ──
@@ -285,6 +290,9 @@ async def main_tests():
     check(not [x for x in logs_since(n1) if "完整号码" in x], "轮询（5 分钟里又要原号）不重复记", logs_since(n1))
     await get(s.web_state, full=1, open=1)
     check(len([x for x in logs_since(n1) if "面板打开了完整号码显示" in x]) == 1, "页面刚打开开关（open=1）：再记一行")
+    n1b = len(fa.LOG.lines)
+    await get(s.web_state, full=1, fresh=1)
+    check(len([x for x in logs_since(n1b) if "面板打开了完整号码显示" in x]) == 1, "共用面板外壳打开开关那一下发的是 fresh=1：一样再记一行")
     s._full_at -= MAIN.FULL_SEC + 1
     n2 = len(fa.LOG.lines)
     await get(s.web_state, full=1)
@@ -294,22 +302,37 @@ async def main_tests():
           "面板操作记录里也有一条（谁：WebUI 账号只留首字）", aud[-1:])
 
     # ── ④ doctor ──
-    print("\n[④ doctor：三.2 的结构，缓存 60 秒，force 重查]")
+    print("\n[④ doctor：三.2 的结构 + headline / peers / faq，缓存 60 秒，refresh 重查]")
     r1 = await get(s.web_doctor)
     rep = r1.get("data") or {}
-    check(r1.get("status") == "ok" and set(rep) >= {"plugin", "name", "version", "astrbot", "at", "summary", "items", "panel"}
-          and rep["plugin"] == MAIN.PLUGIN_NAME and set(rep["summary"]) == {"error", "warn", "ok", "skip"}
-          and all(set(x) == {"id", "group", "status", "title", "now", "why", "fix", "where", "ref", "scope"} for x in rep["items"]),
-          "doctor：三.2 的结构（plugin / name / version / astrbot / at / summary / items / panel）", sorted(rep))
+    base_keys = {"id", "group", "status", "title", "now", "why", "fix", "where", "ref", "scope"}
+    check(r1.get("status") == "ok" and set(rep) >= {"plugin", "name", "version", "astrbot", "at", "summary", "items", "panel", "headline", "peers"}
+          and rep["plugin"] == MAIN.PLUGIN_NAME and set(rep["summary"]) == {"error", "warn", "info", "ok", "skip"}
+          and all(base_keys <= set(x) <= base_keys | {"short", "faq", "refs", "first", "go"} for x in rep["items"])
+          and all(x.get("go") for x in rep["items"] if x.get("ref"))
+          and isinstance(rep["headline"], str) and rep["headline"] and "faq" not in rep and "yields" not in rep and "troubles" not in rep
+          and isinstance(rep["peers"].get("known"), list) and isinstance(rep["peers"].get("installed"), list),
+          "doctor（十.2）：三.2 的结构 + 五级 summary + headline（一句话状态）+ peers（认得 / 装了的同类插件）；不带整张常见问题表；"
+          "十一.2：每一条有 ref 的都带「去改」（go）", sorted(rep))
+    fq = [x for x in rep["items"] if x.get("faq")]
+    check(all(x["status"] in ("error", "warn") and set(x["faq"]) == {"q", "a"} and x["faq"]["q"] in [e["symptom"] for e in cu.TROUBLES]
+              for x in fq), "要处理 / 建议的项带 faq（q 是 README「常见问题」里那一条的症状）", fq[:2])
     check(not leaks(rep), "体检里没有测试号码、名字", leaks(rep))
+    cached = s._ck_cache[1]
+    check("go" not in json.dumps(cached["items"], ensure_ascii=False) or not [x for x in cached["items"] if "go" in x],
+          "缓存着的那份体检结果里没有 go（go 里有现在的值：每次出去前现算，十一.2）")
     r2 = await get(s.web_doctor)
-    check(r2["data"] is rep, "60 秒里再要：同一份（缓存）")
-    r3 = await get(s.web_doctor, force=1)
-    check(r3["data"] is rep, "force=1 但 10 秒以内刚查过：照用")
-    s._ck_cache = (time.time() - 30, rep)
+    check(s._ck_cache[1] is cached and r2["data"]["at"] == rep["at"], "60 秒里再要：同一份（缓存）")
+    r3 = await get(s.web_doctor, refresh=1)
+    check(s._ck_cache[1] is cached and r3["data"]["at"] == rep["at"], "refresh=1（「重新检查」）但 10 秒以内刚查过：照用")
+    s._ck_cache = (time.time() - 30, cached)
     r4 = await get(s.web_doctor)
-    r5 = await get(s.web_doctor, force=1)
-    check(r4["data"] is rep and r5["data"] is not rep and r5["data"]["at"] >= rep["at"], "查过 30 秒：不 force 照用、force 重查")
+    check(s._ck_cache[1] is cached and r4["data"]["at"] == rep["at"], "查过 30 秒：不带 refresh 照用")
+    r5 = await get(s.web_doctor, refresh=1)
+    check(s._ck_cache[1] is not cached and r5["data"]["at"] >= rep["at"], "查过 30 秒：refresh=1 重查")
+    s._ck_cache = (time.time() - 30, r5["data"])
+    r6 = await get(s.web_doctor, force=1)
+    check(r6["data"] is not r5["data"], "老写法 force=1 也认")
 
     # ── ⑤ spend ──
     print("\n[⑤ spend：每个用途一行]")
@@ -336,13 +359,34 @@ async def main_tests():
           "核对：失败不扣次数、记连着失败几次", rows["核对"]["today"])
     check(rows["试判"]["today"]["nou"] == 1 and "拿不到 token" in rows["试判"]["note"] and rows["上网查"]["tokens"] is False,
           "拿不到 token 数的只记次数（写明）；上网查按次收费、没有 token", (rows["试判"]["note"], rows["上网查"]["note"]))
-    check(all(x["where"].startswith("本插件配置 →") and re.search(r"（(fixup|block)\.[a-z_]+", x["where"]) for x in rows.values()),
-          "每一行写上限去哪改（本插件配置 → 组 →「中文名」（键））", [x["where"] for x in rows.values()])
-    check(sp.get("line", "").startswith("今天额外花了约 $") and "不含正常回话" in sp["line"] and "price_miss" in sp.get("price_where", ""),
-          "表上面一句：今天额外花了约 $x（只算本插件自己调的模型）；价格去哪改", (sp.get("line"), sp.get("price_where")))
+    check(all(x["where"].startswith("插件卡片上的齿轮 →「") and "先打开这一组的「显示高级项」" in x["where"] for x in rows.values()),
+          "每一行写上限去哪改（fishkit 的写法：插件卡片上的齿轮 →「组」→「中文名」（先打开这一组的「显示高级项」））", [x["where"] for x in rows.values()])
+    check(sp.get("line", "").startswith("今天额外花了约 ¥") and "不含正常回话" in sp["line"] and "price_miss" in sp.get("price_where", "")
+          and "不在配置页显示" in sp["price_where"],
+          "今天额外花了约 ¥x（只算本插件自己调的模型）；价格三项不在配置页显示了（照样生效）", (sp.get("line"), sp.get("price_where")))
+    br, rws = sp.get("brief") or {}, sp.get("rows") or []
+    jr = next((x for x in rws if x["use"] == "法官"), {})
+    llm = ((await get(s.web_state))["data"].get("cards") or {}).get("llm") or {}
+    check(set(br) == {"calls", "cap", "money", "off"} and br["calls"] == 2 == llm.get("calls") and br["cap"] == llm.get("limit") and br["cap"] >= 60
+          and br["off"] is False and br["money"].startswith("¥") and sp.get("money") == "约 " + br["money"],
+          "brief（状态块第二行最后那一项）：今天额外调模型几次 / 上限（法官 1 次 + 用过的试判 1 次，跟「今天」的卡片同一个数）、约 ¥x；"
+          "法官默认开着 → 不是「默认不额外调模型」", (br, llm, sp.get("money")))
+    check(len(rws) == 6 and all(set(x) == {"use", "model", "today_text", "paused", "tokens_text", "d7_text", "after_cap"} for x in rws)
+          and jr.get("today_text") == "1 / 60" and jr.get("tokens_text") == "1.5千" and jr.get("d7_text") == "1 次"
+          and jr.get("after_cap") == "到上限以后：" + AFTER["法官"] and jr.get("paused") == ""
+          and next(x for x in rws if x["use"].startswith("上网查"))["tokens_text"] == "—（按次收费）"
+          and next(x for x in rws if x["use"].startswith("试判"))["tokens_text"] == "—（只记次数）",
+          "rows（花了多少的四列）：用途、今天 次数 / 上限、今天 token、近 7 天次数，每行写到上限以后；上网查按次收费、拿不到 token 的写只记次数", rws[:2])
+    check(len(sp.get("notes") or []) == 3 and "连着失败 5 次先停 10 分钟" in sp["notes"][0] and not sp.get("note")
+          and "熔断" not in json.dumps({k: sp[k] for k in ("rows", "notes", "brief", "line")}, ensure_ascii=False),
+          "notes（表下面的小字）：失败不扣、连续失败先停；表上面那句交给外壳；面板上不出现「熔断」", sp.get("notes"))
     check(not leaks(sp), "花费页里没有测试号码、名字", leaks(sp))
     _, s_off = mkstar({"court": {"price_miss": 0, "price_hit": 0, "price_out": 0}})
-    check((await get(s_off.web_spend))["data"]["line"].startswith("没填价格"), "价格都填 0：只显示 token")
+    spo = (await get(s_off.web_spend))["data"]
+    check(spo["line"].startswith("没填价格") and spo["brief"]["money"] == "" and spo["money"] == "", "价格都填 0：只显示 token（不写钱）")
+    _, s_no = mkstar({"block": {"enabled": False}, "fixup": {"enabled": False}})
+    check((await get(s_no.web_spend))["data"]["brief"] == {"calls": 0, "cap": 0, "money": "", "off": True},
+          "两个庭都关着：brief.off（状态块写「默认不额外调模型」）")
 
     # ── ⑥ action 新接口 ──
     print("\n[⑥ action 新接口（op）：白名单、ref、先预览 + 60 秒确认码、带码才执行、审计打码]")
@@ -578,28 +622,66 @@ if MAIN is not None:
     asyncio.run(main_tests())
 
 # ═══════════════ ⑨ 页面 ═══════════════
-print("\n[⑨ 页面：骨架、不引外网、不用浏览器存储、不用 window.confirm、脚本过语法检查]")
+print("\n[⑨ 页面：共用的面板外壳 fishkit_panel.js + 本插件的几块（统一做法十.2）；不引外网、不用浏览器存储、不用 window.confirm、脚本过语法检查]")
 html = (d / "views" / "panel" / "index.html").read_text(encoding="utf-8")
-check(not re.search(r"<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*[\"']?(?:https?:)?//", html, re.I)
-      and "http:" not in html and "https:" not in html and "@import" not in html,
-      "页面不引外网的脚本 / 样式 / 字体 / 图片（离线用不了，还会把管理员的 IP 发出去）")
-check("localStorage" not in html and "sessionStorage" not in html and "indexedDB" not in html,
+shell_p = d / "views" / "panel" / "fishkit_panel.js"
+shell = shell_p.read_text(encoding="utf-8") if shell_p.is_file() else ""
+both = html + shell
+check(not re.search(r"<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=\s*[\"']?(?:https?:)?//", both, re.I)
+      and "http:" not in both and "https:" not in both and "@import" not in both,
+      "页面和外壳都不引外网的脚本 / 样式 / 字体 / 图片（离线用不了，还会把管理员的 IP 发出去）")
+check("localStorage" not in both and "sessionStorage" not in both and "indexedDB" not in both,
       "不用浏览器存储（插件页在 sandbox iframe 里，一碰就抛 SecurityError）")
-scripts = [b for a, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", html, re.S | re.I) if "src=" not in a.lower() and b.strip()]
+srcs = re.findall(r"<script\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
+check(srcs == ["fishkit_panel.js"] and shell, "index.html 只引同目录的 fishkit_panel.js（相对路径：两个版本都按带 token 的路径发页面）", srcs)
+master = d.parent / "_fishkit" / "panel_shell.js"
+if master.is_file():
+    check(master.read_bytes() == shell_p.read_bytes(), "fishkit_panel.js 跟 _fishkit/panel_shell.js 逐字节一样（插件里不改它）")
+else:
+    print("  [没测] 旁边没有 _fishkit 主副本（单独的插件仓库里正常）")
+scripts = [b_ for a, b_ in re.findall(r"<script\b([^>]*)>(.*?)</script>", html, re.S | re.I) if "src=" not in a.lower() and b_.strip()]
 js = "\n".join(scripts)
-check(len(scripts) == 1 and not re.search(r"(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\s*\(", js),
-      "不用 window.confirm / alert / prompt（sandbox 没有 allow-modals：confirm 直接返回 false，老面板的按钮因此点不动）—— 页面里自己画确认框")
-for w in ("拉黑庭", "冷却中", "永久不理", "冷却过", "申诉", "撤销", "清掉", "纠错庭", "教训", "最近的核对", "删数据", "apiPost", "apiGet"):
+check(len(scripts) == 1 and html.count("<script") == 2 and not re.search(r"(?<![\w.$])(?:window\.)?(?:confirm|alert|prompt)\s*\(", js),
+      "两段 <script>：一段引外壳、一段内联的本插件部分；不用 window.confirm / alert / prompt（sandbox 没有 allow-modals）—— 确认走外壳的 ask")
+check("FishPanel.mount(" in html and 'name: "法庭"' in html and 'repo: "github.com/Vegra85/astrbot_plugin_fatfish_court"' in html
+      and 'plugin: "astrbot_plugin_fatfish_court"' in html
+      and re.search(r"poll:\s*15\b", html) and 'confirmField: "code"' in html and "isState" in html and "return st.all" in html,
+      "index.html 调 FishPanel.mount：中文名、插件目录名（页脚复制直达地址）、仓库地址、15 秒轮询、确认码回传用 code、action 回的是新 state、总开关看 all")
+check('main: { title: "现在不理的人"' in html and 'op: "unblock"' in html and "现在没有不理的人" in html and "永久不理" in html
+      and re.search(r'stats:.*?"冷却中 ".*?"永久不理 "', html, re.S) and "P.table(" in html and "more:" in html,
+      "「最有用的那一块」= 现在不理的人（冷却中 + 永久不理，各带「撤销」；关键几列 + 点开看原因），空的时候一句话；"
+      "状态块第二行 = 冷却中几个、永久不理几个")
+check(re.search(r'holds:\s*\{', html) and 'kind: "nofile"' in html and 'kind: "nocheck"' in html and "private: true" in html
+      and "先不立案" in html and "先别核对" in html and "body.scope !== \"*\"" in html,
+      "「这一阵」（十一.4）：选群（所有群 / 见过的群 / 私聊）+ 时长 +「先不立案」「先别核对」；选「所有群」先问一句")
+check(re.search(r'tabs:\s*\[\s*\{ key: "block", title: "拉黑庭"', html) and '{ key: "fix", title: "纠错庭"' in html
+      and not re.search(r"data-tab=|哪里不对|>体检<|>花费<|POLL_MS", html),
+      "页签：总览（外壳画）+ 拉黑庭 + 纠错庭；没有「体检 / 花费 / 哪里不对」页签")
+check(all(f'key: "{k}"' in html for k in ("today", "changed")) and 'key: "switches"' not in html and 'key: "forget"' not in html
+      and "debug:" in html and "面板操作记录" in html and "今天还什么都没发生" in html and "全是默认设置" in html,
+      "总览的折叠块：今天（只列不是 0 的）、跟默认不一样的设置；「忘记某个人」挪到拉黑庭页签底下；面板操作记录放排查用")
+for w in ("拉黑庭", "冷却中", "永久不理", "冷却过", "申诉", "撤销", "清掉", "纠错庭", "教训", "最近的核对", "忘记他（删他的数据）", "立案记录",
+          "被引用、代码核实过的原话", "法官模型", "每次再审", "不解除永久不理", "这些词什么意思", "忘记某个人", "/法庭 忘记"):
     check(w in html, f"页面上有「{w}」")
-need = ("显示完整号码", "截图前记得关", "体检", "重新检查", "花费", "哪里不对", "立案记录", "被引用、代码核实过的原话", "法官模型", "每次再审",
-        "号码和群名默认打码；面板只给 AstrBot 管理员看", "面板不改任何配置", "visibilityState", "AstrBotPluginView",
-        'apiGet("state"', 'apiGet("doctor"', 'apiGet("spend"', 'apiPost("action"', "full: 1", "open: 1", "force: 1",
-        'op: "del"', "code: c.code", 'm: "clear_cooled"', '"clear_cooled", "清掉"', "不解除永久不理", "会私聊告诉他")
-check(all(w in html for w in need), "骨架：顶栏的完整号码开关和黄条、体检条和体检页、花费页、哪里不对、立案记录、案子全貌、页脚；15 秒轮询、页面不在前台不刷",
-      [w for w in need if w not in html])
-check('html[data-theme="dark"]' in html and "overflow-x:auto" in html and "POLL_MS = 15000" in html and "i < 50" in html,
-      "跟 AstrBot 的暗色主题、窄屏表格横向滚动、15 秒轮询、等桥最多 5 秒（50 × 100 毫秒）")
-check(not re.findall(r"\d{6,}", html), "页面里没有 6 位以上的数")
+check("F().btn(\"改\", null, { why: LOCKED })" in html and ("P.menu(" in html or "F().menu(" in html),
+      "打了码的教训的「改」：灰按钮点了说原因（手机上看不到悬停提示）；一行按钮多的收进「更多 ▾」")
+ops = set(re.findall(r'op:\s*"([a-z_]+)"', html))
+check({"unblock", "clear_cooled", "forget", "del", "about_clear", "scope", "edit", "clear"} <= ops
+      and ops <= set(MAIN.WEB_OPS + MAIN.LESSON_OPS + MAIN.CTL_OPS),
+      "页面用到的 op 都在后端的白名单里（撤销、清掉、删数据、删教训、清掉附属人、改范围、改教训、解除纠错状态）", sorted(ops))
+check(re.search(r'P\.btn\("清掉", \{ op: "clear_cooled", ref: refOf\(e, k\) \}, \{ disabled: !!e\.also, ask:', html)
+      and 'P.btn("清掉", null, { why: also })' in html
+      and not re.search(r"\b(uid|qq):\s*(e|k|c)\b", html),
+      "「清掉」先在页面里问一句（外壳的 ask）；按钮只带 ref，不带号码")
+check("号码和群名默认打码；面板只给 AstrBot 管理员看" in shell and "正在显示完整号码和群名，截图前记得关" in shell and "显示完整号码" in shell
+      and "秒前更新" in shell and "配置：左侧「插件」→「鱼力max · " in shell and "卡片底部的齿轮（插件配置）" in shell and "常见问题：README「常见问题」" in shell
+      and "AstrBotPluginView" in shell and all(f'apiGet("{e}"' in shell for e in ("state", "doctor", "spend")) and 'apiPost("action"' in shell,
+      "外壳：页脚那几句、黄条那句、显示完整号码、x 秒前更新；只用桥 AstrBotPluginView 的 apiGet / apiPost（state / doctor / spend / action）")
+check('html[data-theme=\\"dark\\"]' in shell and "overflow-x:auto" in shell.replace(" ", "") and "visibilityState" in shell
+      and re.search(r"i\s*<\s*50", shell) and re.search(r"Math\.min\(20,\s*Math\.max\(10,", shell)
+      and re.search(r"\{\s*full:\s*1\s*\}", shell) and re.search(r"\{\s*fresh:\s*1\s*\}", shell) and re.search(r"\{\s*refresh:\s*1\s*\}", shell),
+      "外壳：跟 AstrBot 的暗色主题、表格横向滚动、轮询 10～20 秒、页面不在前台不刷、等桥最多 5 秒；开关打开那一下带 full=1 + fresh=1；重新检查带 refresh=1")
+check(not re.findall(r"\d{6,}", both), "页面里没有 6 位以上的数")
 node, deno = shutil.which("node"), shutil.which("deno") or shutil.which("deno.exe")
 if node:
     with tempfile.TemporaryDirectory() as td:

@@ -1240,6 +1240,19 @@ async def main():
                 if hs:
                     bad.append((cmd[:30], hs, o[:80]))
         check(CMD_LOG and not bad, f"隐私守护：群里的 {len(CMD_LOG)} 条指令回复搜不到号码、名字（管理员自己打的号除外）", bad[:3])
+        # ── v0.5.0：面板体检（十.1）—— 对话模型勾了「工具使用」的真 AstrBot 上不报红；五级 summary、一句话状态 ──
+        code, body = await api_raw(s, hdr, "doctor", {"refresh": "1"})
+        try:
+            doc = (json.loads(body) or {}).get("data") or {}
+        except ValueError:
+            doc = {}
+        its = doc.get("items") or []
+        tmx = next((x for x in its if x.get("id") == "tool.model"), {})
+        errs = [(x.get("id"), x.get("title")) for x in its if x.get("status") == "error"]
+        check(code == 200 and tmx.get("status") == "ok" and not errs and set(doc.get("summary") or {}) == {"error", "warn", "info", "ok", "skip"}
+              and isinstance(doc.get("headline"), str) and doc["headline"],
+              f"面板体检：模型能力勾了「工具使用」→ 不报；没有要处理的（一句话状态：{doc.get('headline')}）",
+              (tmx, errs, [(x.get("id"), x.get("status")) for x in its if x.get("status") in ("warn", "info")]))
         # ── e2e 第 1 轮：花费账本 —— 法官每调一次都记上次数和 token（假模型每次回 100 / 10），面板花费页看得到；重启过一次，今天的数还在 ──
         code, body = await api_raw(s, hdr, "spend")
         try:

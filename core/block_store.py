@@ -48,6 +48,9 @@ except ImportError:
 from . import clock as ck
 from .block_judge import STAGE1, STAGE2, STAGE_RE, STAGE_VERDICTS, TAG_NOT, TAG_OWN
 
+# 重载在哪（fishkit 1.3.0 的位置表）：「左侧「插件」→「鱼力max · 法庭」卡片底部的刷新图标（重载插件）」
+RELOAD_AT = fk.card_where("reload", plugin="astrbot_plugin_fatfish_court", name="鱼力max · 法庭")["text"]
+
 DEFAULTS = {
     "window_days": 7,  # 卷宗、核对只看这么多天里的话
     "keep_days": 30,  # 结案的案子、线索留多少天
@@ -171,7 +174,7 @@ class BlockStore:
             self.broken = "读坏了（不是能用的 JSON）"
             self.warn(
                 f"拉黑庭的存档 {self.path.name} 读坏了：原文件没动、这次只读不写（拉黑庭不立案），"
-                f"修好它、删掉它或者换成 backups/ 里前几天的备份，再重载插件：{e!r}"[:240]
+                f"修好它、删掉它或者换成 backups/ 里前几天的备份，再点{RELOAD_AT}：{e!r}"[:240]
             )
             return
         self.d, self.broken = self._fill(d), ""

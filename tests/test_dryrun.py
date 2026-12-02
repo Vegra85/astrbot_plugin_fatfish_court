@@ -692,7 +692,7 @@ want = {"dryrun_daily": ("int", 10), "selftest_daily": ("int", 60)}
 bad = {k: BK.get(k) for k, (t, dv) in want.items()
        if not BK.get(k) or BK[k].get("type") != t or BK[k].get("default") != dv or BK[k].get("condition") != {"show_advanced": True}}
 check(not bad, "block.dryrun_daily（默认 10）/ block.selftest_daily（默认 60）：int、挂在「显示这一组的高级项」下面", bad)
-check(set(SC) == {"court", "fixup", "block", "guard", "appeal"}, "没加最外层的键")
+check(set(SC) == {"court", "fixup", "block", "guard", "appeal", "show_section"}, "最外层只多了「还要调别的」下拉框（v0.5.0），没加别的键")
 if MAIN is not None:
     cl = MAIN.CLAMP["block"]
     check(cl.get("dryrun_daily") == (0, 999) and cl.get("selftest_daily") == (0, 9999), "两项都有安全范围（0 = 不能试审 / 试判）",

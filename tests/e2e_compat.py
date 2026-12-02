@@ -7,15 +7,17 @@
     2 上网查用不了（没 key）：这次不上网查、不扣次数
     3 验证题只发数字的那一轮：自动关掉流式（请求里 stream=false）、多余的字去掉；连着没过 → 止损
     4 追加输入（4.30 会把同一个会话里的新消息并进正在回的那一轮）：止损中的人在别人那一轮还在跑时发消息 → 不被并进去、机器人不回他
-    5 /法庭 体检：对话模型没勾「工具使用」→ 错误；能力检测写着这一版的追加输入、报错识别各走哪一路；
-      在 AstrBot 里停用立案工具（WebUI 的函数工具开关）→ 面板体检报错误；花费页有核对、法官的次数和 token
+    5 /法庭 体检：对话模型没勾「工具使用」→ 要处理；能力检测写着这一版的追加输入、报错识别各走哪一路；
+      在 AstrBot 里停用立案工具（WebUI 的函数工具开关）→ 面板体检报要处理；花费页有核对、法官的次数和 token
   二（流式关着；模型能力勾了「工具使用」）：
-    6 重启以后今天的花费计数还在
+    6 重启以后今天的花费计数还在；模型能力勾了「工具使用」→ 体检不报（v0.5.0 确认：能用工具的模型不报）
     7 报错识别：模型报错时 AstrBot 替它发的那句（4.29.4「LLM 响应错误: …」/ 4.30 的报错文案）不当成纠错庭「它说过的那句」、不进拉黑庭卷宗
     8 会话开关：4.29.4 在会话管理里关掉本插件（session_plugin_config）/ 4.30 用会话覆盖关掉（disabled_plugins）→
       这个会话的请求里没有立案工具、没有法庭的注入；打开回来就都有
   三（AstrBot 管理员 ID 只有默认的 astrbot；对话模型停用 —— 一个能用的都没有）：
-    9 群主发「/法庭 体检」照样能看；面板体检报「通知发不出去：案子、申诉没人收到」；冷却中的人申诉 → 回执说「已记下」，不说「已转给管理员」
+    9 群主发「/法庭 体检」照样能看；面板体检并成一条提示「AstrBot 的管理员 ID 里没有 QQ 号」、写清通知也发不出去（v0.5.0 起是提示：
+      AstrBot 的出厂设置）；冷却中的人申诉 → 回执说「已记下」，不说「已转给管理员」；这条通知没人收到以后那一条变成建议；
+      私聊发「/法庭 体检」被拒（不是 AstrBot 管理员）→ 那一条写上被拒了几次
     10 请求还没发出去就失败（没有能用的对话模型）：4.30 当普通结果发「Error occurred during AI execution.」+「LLM 请求失败：…」、
        4.29.4 直发「LLM 请求失败：…」→ 纠错庭不当成它说过的话（不受理）
   最后：隐私守护（面板 state / doctor / spend 默认那一份、本插件打的日志、群里的指令回复）；没有报错堆栈；
@@ -236,18 +238,24 @@ async def main():
         print("\n[4 体检：模型没勾「工具使用」、能力检测、停用立案工具；花费页]")
         out, _ = await P(ADMIN, "/法庭 体检")
         rep = out[-1] if out else ""
-        check("【错误】" in rep and "对话模型没勾「工具使用」" in rep and not privacy_hits(rep, NUMS, PNAMES, GROUPS),
-              "私聊 /法庭 体检：会话的对话模型模型能力只勾了「文本」→ 错误「对话模型没勾「工具使用」」（没有号码）", rep[:700])
+        check("【要处理】" in rep and "对话模型没勾「工具使用」" in rep and "常见问题" not in rep
+              and rep.rstrip().splitlines()[-2:] == ["只读，没改任何设置；要改的请 AstrBot 管理员在 WebUI 里改。", "面板：WebUI 左侧「扩展功能」→「法庭面板」（最上面点开「体检明细」）"]
+              and not privacy_hits(rep, NUMS, PNAMES, GROUPS),
+              "私聊 /法庭 体检：会话的对话模型模型能力只勾了「文本」→ 要处理「对话模型没勾「工具使用」」（没有号码；倒数第二行只读、最后一行写面板在哪）",
+              rep[-700:])
         items = await doctor()
         stv, erv = item(items, "caps.steering").get("now") or "", item(items, "caps.errors").get("now") or ""
         check(
-            ("4.30" in stv and "消息入口" in stv and "4.30" in erv and "run_end_reason" in erv) if v430
+            ("4.30" in stv and "一进来" in stv and "4.30" in erv and "run_end_reason" in erv) if v430
             else ("4.29.4" in stv and "同一个人" in stv and "4.29.4" in erv and "报错文案" in erv),
             f"体检的能力检测写着这一版（{astr}）追加输入、报错识别各走哪一路",
             (stv, erv),
         )
-        check(item(items, "astr.streaming").get("status") == "ok" and "已照顾到" in str(item(items, "astr.streaming").get("title")),
-              "体检：流式输出开着 → 写明已经照顾到了（一轮结束时记、只发数字那一轮关流式）", item(items, "astr.streaming"))
+        check(item(items, "astr.streaming").get("status") == "info" and "已照顾到" in str(item(items, "astr.streaming").get("title")),
+              "体检：流式输出开着 → 提示（已经照顾到了：一轮结束时记、只发数字那一轮关流式）", item(items, "astr.streaming"))
+        tm = item(items, "tool.model")
+        check(tm.get("status") == "error" and (tm.get("faq") or {}).get("q", "").startswith("装了没反应"),
+              "面板体检：对话模型没勾「工具使用」→ 要处理，下面带 README 常见问题「装了没反应」那一行", tm)
         code, r = await bot.dash("POST", "/api/tools/toggle-tool", {"name": k.TOOL, "activate": False})
         check(code == 200 and str(r.get("status")) == "ok", "在 AstrBot 的函数工具里停用 fatfish_court_file（WebUI 接口）", (code, r))
         # 体检结果有缓存（「重新检查」照用 10 秒以内的；按墙上时钟算，WSL 的墙上时钟会往回拨）→ 隔一会儿点一次「重新检查」，最多等 30 秒
@@ -257,7 +265,7 @@ async def main():
             return x if x.get("status") == "error" else None
 
         ta = await wait_for(tool_off, 30, step=2.0) or item(await doctor(force=True), "tool.active")
-        check(ta.get("status") == "error" and "停用" in str(ta.get("title")), "停用以后面板体检（重新检查）：立案工具被停用了 → 错误", ta)
+        check(ta.get("status") == "error" and "停用" in str(ta.get("title")), "停用以后面板体检（重新检查）：立案工具被停用了 → 要处理", ta)
         code, r = await bot.dash("POST", "/api/tools/toggle-tool", {"name": k.TOOL, "activate": True})
         check(code == 200, "再打开它", (code, r))
         cr, jr = await spend_row("核对"), await spend_row("法官")
@@ -288,6 +296,17 @@ async def main():
             "重启以后：核对、法官今天的次数和 token 都还在（落盘了）",
             (before, after),
         )
+        # 刚开机那次体检（插件比模型先加载）这一项是「查不了」、结果缓存 10 秒：隔一会儿点「重新检查」，等到它真查过（最多 30 秒）
+
+        async def tool_checked():
+            its = await doctor(force=True)
+            return its if item(its, "tool.model").get("status") not in (None, "skip") else None
+
+        items2 = await wait_for(tool_checked, 30, step=2.0) or await doctor(force=True)
+        tm2 = item(items2, "tool.model")
+        check(tm2.get("status") == "ok" and "工具使用" in str(tm2.get("now")) and not [x for x in items2 if str(x.get("id") or "").startswith("tool.model")
+                                                                                 and x.get("status") in ("error", "warn")],
+              "真 AstrBot 上对话模型的「模型能力」勾了「工具使用」→ 体检不报（全新安装时那条红的是假模型没勾造成的）", tm2)
 
         print("\n[6 报错识别：AstrBot 替模型发的报错不当成「它说过的那句」、不进卷宗]")
         out, _ = await T(G3, C, "二战哪年结束的？")
@@ -363,14 +382,17 @@ async def main():
         qq = await bot.start(new_qq())
         out, _ = await T(G1, O, "/法庭 体检", at_bot=False)
         rep = out[-1] if out else ""
-        probs = [ln for ln in rep.splitlines() if ln.startswith("【错误】") or ln.startswith("【警告】")]
+        probs = [ln for ln in rep.splitlines() if ln.startswith("【要处理】") or ln.startswith("【建议】")]
         check("体检（AstrBot" in rep and len(probs) <= 6 and not privacy_hits(rep, NUMS, PNAMES, GROUPS),
               "管理员 ID 里没有 QQ 号时：QQ 给的身份是群主的人照样能看「/法庭 体检」（最多 6 条、没有号码）", rep[:600])
         items = await doctor(force=True)
         nt, ad = item(items, "notify.to"), item(items, "astr.admins")
-        check(nt.get("status") == "warn" and "通知发不出去" in str(nt.get("title")) and "案子、申诉没人收到" in str(nt.get("why")),
-              "体检：「通知谁」没填、管理员 ID 只有 astrbot → 警告「通知发不出去：案子、申诉没人收到（只在面板和指令里看得到）」", nt)
-        check(ad.get("status") == "warn" and "astrbot" in str(ad.get("now")), "体检：AstrBot 的管理员 ID 里没有 QQ 号 → 警告", ad)
+        check(not nt and ad.get("status") == "info" and "astrbot" in str(ad.get("now")) and "「通知谁」也没填" in str(ad.get("now"))
+              and "没人收到私聊通知" in str(ad.get("why")),
+              "体检：「通知谁」没填、管理员 ID 只有 astrbot → 并成一条提示「AstrBot 的管理员 ID 里没有 QQ 号」，写清通知也发不出去"
+              "（AstrBot 的出厂设置，不亮状态条）", (nt, ad))
+        check("通知发不出去" not in rep and "【提示】" in rep and "AstrBot 的管理员 ID 里没有 QQ 号（新手先做）" in rep,
+              "聊天里的体检（十一.2）：要处理 / 建议照列，再加最要紧的提示 ——「管理员 ID 里没有 QQ 号」标着「新手先做」列出来", rep[-500:])
         n0 = len(bot.mine_lines())
         out, _ = await P(D, "/申诉 我错了 下次不骂了")
         check(out and out[0].startswith("（系统消息）你的申诉已记下，管理员在面板和「/法庭 申诉」里能看到") and "已经转给管理员" not in out[0],
@@ -379,6 +401,16 @@ async def main():
         nl = [x for x in new if "没有能私聊的管理员" in x]
         check(nl and not [x for x in nl if "下次不骂了" in x],
               "没人可通知的那一行日志只写是哪一条、关于谁（打码）、去哪看（不写通知原文；申诉那一行照旧只有 20 字预览）", new[-3:])
+        items = await doctor(force=True)
+        nt = item(items, "notify.to")
+        check(nt.get("status") == "warn" and "条通知（案子、申诉这些）没人收到" in str(nt.get("now")) and not item(items, "astr.admins")
+              and (nt.get("faq") or {}).get("q") == "案子、申诉没人收到私聊通知",
+              "v0.5.0：申诉那条通知没人收到以后 → 那一条变成建议「通知发不出去」（管理员那件一起写；带常见问题那一行）", nt)
+        out, _ = await P(C, "/法庭 体检")
+        check(out and out[0].startswith("私聊里只认 AstrBot 管理员"), "私聊发「/法庭 体检」、不是 AstrBot 管理员 → 被拒（说清楚怎么才算）", out[:1])
+        items = await doctor(force=True)
+        check("「/法庭 体检」被拒了 1 次" in str(item(items, "notify.to").get("now")), "被拒的那一次记上了：体检那一条写着被拒了几次",
+              item(items, "notify.to"))
 
         print("\n[9 一个能用的对话模型都没有：AstrBot 请求前就失败、替它发一句报错 → 不当成它说过的话]")
         out, _ = await T(G4, X, "你好 在吗")

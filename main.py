@@ -117,6 +117,15 @@ v0.4.2（11-29，插件市场审核：插件只读写自己的 data/plugin_data/
   打码的盐只存本插件的数据目录（fishkit 1.1.2 Masker.from_dir(data_dir)），不再用 plugin_data/fatfish_common
     （老的那份不读、不删、不迁移）；同一个人在各个鱼力max 插件里编号不一样了
   认 AI：只问它的公开方法 is_bot；它没装 / 没开 → 当不知道（不再去读它目录里的 state.json）
+v0.5.0（11-30，统一做法十：面板瘦身、跟 AstrBot 自带的不重复）：
+  体检分四级（core/checkup.py：要处理 / 建议 / 提示 / 正常，另有查不了）：AstrBot 的出厂设置、没另选模型、已经自动停用的那块、
+    AstrBot 太老缺接口、今天的次数用完了 → 提示（不亮状态条）；一句话状态、/法庭 第一行、聊天里的体检、开机日志都交给
+    fishkit 1.2.0 的 check_headline / check_status_line / check_chat / check_log；要处理 / 建议的项带 faq（README 常见问题那一行）
+  面板换成九个插件共用的外壳（views/panel/fishkit_panel.js，FishPanel.mount）：总览（冷却中的人 + 折叠块）、拉黑庭、纠错庭；
+    体检 / 花费 / 哪里不对 三个页签没了。doctor 多 headline、peers，认 refresh=1；spend 多 brief / rows / money / notes；
+    state 认 fresh=1（外壳打开「显示完整号码」那一下）、不再带「哪里不对」表
+  配置页：最外层「还要调别的」下拉框（show_section：总开关和排障 / 冒充核对 / 申诉）；老的 court.show_advanced、价格三项 invisible；
+    纠错庭 / 拉黑庭组里的开关叫「显示高级项」。指令 / 钩子的 docstring 只留一句给人看的话（AstrBot 插件详情页会显示）
 """
 
 import asyncio
@@ -200,7 +209,7 @@ except Exception:
 
 PLUGIN_NAME = "astrbot_plugin_fatfish_court"
 # 不带 v（日志、体检、面板自己加「v」）；跟 metadata.yaml 的 version、CHANGELOG 第一节一起改（tests/test_contract.py、test_docs.py 对）
-VERSION = "0.4.2"
+VERSION = "0.5.0"
 TAG = "[纠错]"  # 纠错庭的日志（跟原来的纠错插件一样）
 BTAG = "[法庭]"  # 拉黑庭 / 冒充核对 / 申诉的日志
 AIGUARD = "astrbot_plugin_fatfish_aiguard"
@@ -317,6 +326,7 @@ CK_BOOT_WAIT = 60  # 开机第二次体检：拉黑庭收尾以后，最多再�
 CK_GRACE = 120  # 插件加载后这么久里、开机第二次体检还没跑：QQ 还没连上不算问题（等协议端连过来）
 CK_PEER_API = {"aiguard": "is_bot", "alive": "record_usage", "seememe": "forget_user"}  # 兄弟插件：法庭要用它的哪个公开方法（体检写联动通不通）
 CK_DAILY_SEC = 24 * 3600  # court-C8：开着的时候每天再体检一次，只把新冒出来的问题行写进日志（开机以后才装的、会让模型直接拉黑的插件也提醒得到）
+CK_WHY = {"load": "开机", "boot": "QQ 连上以后", "cmd": "每天一次"}  # 开机日志汇总那一行「体检（开机）：…」括号里写什么
 # v0.4.0 批 9（面板：统一骨架 + 默认打码 + 案子全貌 + 先预览再确认；court-03 / court-12 ② / court-09 ④，统一做法四、一.2、一.4）
 WEB_OPS = ("del", "edit", "forget", "unblock", "clear_cooled", "clear")  # action 的 op 白名单（老的 m 接口也只认这几个）
 CONFIRM_OPS = ("del", "forget", "unblock")  # 新面板（op 接口）里不可逆的：先回预览 + 确认码，带码再调一次才执行
@@ -327,7 +337,27 @@ CONFIRM_SEC = 60  # 确认码多久有效
 FULL_SEC = 300  # 「显示完整号码」页面上开着最多 5 分钟（自动关）；后端这么久里只记一行「面板打开了完整号码显示」
 AUDIT_KEY = "audit"  # state.json 里：面板做过的写操作（打码的：谁、在哪、做了什么），最多 AUDIT_MAX 条
 AUDIT_MAX = 50
-CONF_WHERE = "AstrBot WebUI → 插件 → 鱼力max · 法庭 → 配置"  # 面板不改配置（四.6），只写去哪改
+UNREACHED_KEY = "unreached"  # state.json 里：{notify 几条通知没人收到, deny 私聊发「/法庭 体检」被拒了几次}（v0.5.0，12-01 Mario 定：
+#   体检「AstrBot 的管理员 ID 里没有 QQ 号」平时是提示，真出了事才变建议；填好以后收输入时清零）
+UNREACHED_MAX = 9999
+DISPLAY = "鱼力max · 法庭"
+CONF_WHERE = fk.card_where("config", plugin=PLUGIN_NAME, name=DISPLAY)["text"]  # 「左侧「插件」→「鱼力max · 法庭」卡片底部的齿轮（插件配置）」
+PANEL_AT = fk.panel_where(DISPLAY, plugin=PLUGIN_NAME)["text"]  # 「WebUI 左侧「扩展功能」→「法庭面板」」（十一.6：面板在哪只用这一种写法）
+# v0.5.0（统一做法十一.3，Mario 12-01）：面板能就地改的本插件配置（fishkit ConfEdit：只认这里的键、按 schema 校验，save_config 两版都不重载插件）。
+# 只放三类：选模型的两项、体检建议指着的单个开关（总开关、拉黑庭、模型立案、群聊立案）、每天上限（带范围，跟 CLAMP 一样）。
+# 不放：号码名单、不可逆的（删好友 / 清数据）、默认关的花钱开关（核对时上网查）、AstrBot 自己的设置 —— 照旧去配置页
+CONF_PANEL = {
+    "block.judge_provider_id": {}, "fixup.judge_provider_id": {},
+    "court.enabled": {}, "block.enabled": {}, "block.model_file": {}, "block.group": {},
+    "block.judge_daily_max": {"min": 0, "max": 9999}, "block.dryrun_daily": {"min": 0, "max": 999},
+    "block.selftest_daily": {"min": 0, "max": 9999}, "fixup.judge_daily_max": {"min": 0, "max": 9999},
+    "fixup.rewrite_daily_max": {"min": 0, "max": 9999}, "fixup.web_daily_max": {"min": 0, "max": 9999},
+}
+CTL_OPS = ("set_conf", "conf_ack", "hold", "unhold")  # 面板改配置、「这一阵」（十一.3、十一.4）：都撤得回，不要确认码
+# 「这一阵」（十一.4，方案二.B 法庭那一行）：到点自己恢复的临时设置，只做收紧的（跟配置「谁更严听谁的」：两样都只会少做、不会多做）。
+#   nofile：这个群 / 所有群 / 私聊先不立案（回话请求里不给模型立案工具；已经在名单上的人照旧挡，管理员「/法庭 立案」照常）
+#   nocheck：纠错庭先别核对（省钱：照旧立案、记一笔，只是不调判断模型核对；走「今天到上限了」那条现成的路）
+HOLD_KINDS = {"nofile": "先不立案", "nocheck": "先别核对"}
 CODE_ABC = "abcdefghjkmnpqrstuvwxyz"  # 确认码只用字母（没有数字：不会被当成号码打码）
 SPEND_ORDER = (USE_JUDGE, USE_CHECK, USE_REWRITE, USE_WEB, USE_TRY, USE_DRY)  # 花费页一个用途一行（这个顺序）
 TRY_NOMATCH = "对不上是谁"  # 立案记录（tries）里没立成的两种（外壳记的；别的在 core/block_flow.py）
@@ -707,9 +737,16 @@ class FatfishCourt(Star):
         # v0.4.0（court-23）：花费账本 —— 法庭自己调模型的每一处（核对 / 重写 / 法官 / 试判）先占名额、失败不扣、连着失败熔断、按用途记 token
         self.spend = Spend(self.st, fk_clock=clock.FK)
         self.ledger = self.spend.ledger
+        # v0.5.0（统一做法十一.4）：「这一阵」—— 面板设的临时设置（先不立案 / 先别核对），存在 state.json 的 holds 一节（fishkit Holds：
+        # 绝对时间，到点懒失效、重启照算；设 / 撤马上写盘）；群键：「*」所有群、「p」私聊、单个群 masker.key（存档里不放原号）。
+        # 见过的群存在 seen_groups 一节（「这一阵」选群下拉用，重启不空；原号只在本插件自己的数据目录）
+        self.holds = fk.Holds(self.st, kinds=HOLD_KINDS, clock=self.tzc, on_change=self._hold_log)
+        self.seen = fk.SeenGroups(self.st, self.masker)
+        self._conf = None  # fk.ConfEdit（面板改配置，十一.3）：用的时候再建
         self._refresh_cfg()
         st = self.st.data
         self.stats = st.get("stats") if isinstance(st.get("stats"), dict) else {}
+        self.unreached = self._unreached_of(st.get(UNREACHED_KEY))
         for c in st.get("cases") or []:
             if isinstance(c, dict) and c.get("id"):
                 self.court.log.append(c)
@@ -796,14 +833,16 @@ class FatfishCourt(Star):
         )
         try:  # v0.4.0（court-C4）：时区认不出 / 跟 AstrBot 自己的读法对不上 → 说一句（体检里也会报，批 8）
             tzw = self.tzc.doctor()
+            tzn = str(self.tzc.name() or "").strip().lower()
         except Exception:
-            tzw = ""
+            tzw, tzn = "", ""
         if tzw:
-            logger.warning(f"{BTAG} {tzw}")
-        if self._dup():
-            logger.warning(
-                f"{TAG} 原来的「大肥鱼 · 纠错」（{OLD_FIXUP}）也装着、开着：纠错已经并进法庭了 → 法庭的纠错庭这次让路（不重复核对）；"
-                "停用或卸载原来那个以后重载法庭就好"
+            # v0.5.0（十.1）：时区就是北京时间那几个（或者没配）、只是没装时区数据 → 按北京时间算结果一样，只是提示：不写成警告
+            (logger.info if not tzn or tzn in checkup.SAME_AS_BEIJING else logger.warning)(f"{BTAG} {tzw}")
+        if self._dup():  # 纠错庭已经自动停用、交给它：提示（十.1，不写成警告）
+            logger.info(
+                f"{TAG} 原来的「大肥鱼 · 纠错」（{OLD_FIXUP}）也装着、开着：纠错已经并进法庭了 → 法庭的纠错庭这次停用、交给它（不重复核对）；"
+                f"关掉原来那个插件（它卡片右上的开关，或者卸载），再点{self._wh('card:reload')}就好"
             )
         # v0.4.0 批 8：开机第一次体检（只读；日志只写问题行 + 一行汇总）。全新开机时插件比模型、平台先加载：那几项写「查不了」，
         # _boot_later 里 QQ 连上以后再查一次
@@ -1319,7 +1358,8 @@ class FatfishCourt(Star):
 
     # ───────── 存档 ─────────
     # state.json（v0.4.0：fishkit JsonStore）= {schema, version, stats 今天的数, cases 最近的核对, admin_names 管理员用过的名片,
-    #   selftest 上次试判（原来叫自检，键名没改）, ledger 花费账本（fishkit CostLedger）, spend 熔断 / 每天只说一次 / 最近用的模型（core/spend.py）}
+    #   selftest 上次试判（原来叫自检，键名没改）, ledger 花费账本（fishkit CostLedger）, spend 熔断 / 每天只说一次 / 最近用的模型（core/spend.py）,
+    #   unreached 通知没人收到几条、私聊「/法庭 体检」被拒几次（v0.5.0；体检那一条有数才变建议）}
     def _migrate_state(self):
         """state.json 的格式：v0.3.2 那份没写 schema（只有 stats / cases / admin_names / selftest / version）→ 原样留着、补上 schema，
         迁移前先留一份 .bak（backups/state.bak-年月日-v032.json）；比这一版还新的（降级装回来的）不动它不认识的键"""
@@ -1343,6 +1383,7 @@ class FatfishCourt(Star):
         d["cases"] = list(self.court.log)[-60:]
         d["admin_names"] = self.admin_names
         d["selftest"] = self.selftest_last
+        d[UNREACHED_KEY] = dict(self.unreached)
         self.st.mark()
 
     def _save(self, force=False):
@@ -1447,6 +1488,28 @@ class FatfishCourt(Star):
         st[key] = int(st.get(key, 0)) + int(n)
         if save:
             self._dirty = True
+
+    @staticmethod
+    def _unreached_of(v):
+        """state.json 里的 unreached → {notify, deny}（读坏了 / 没有 → 0）"""
+        out = {"notify": 0, "deny": 0}
+        if isinstance(v, dict):
+            for k in out:
+                try:
+                    out[k] = max(0, min(int(v.get(k) or 0), UNREACHED_MAX))
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        return out
+
+    def _unreach(self, key):
+        """记一笔（v0.5.0）：notify = 一条通知没有能私聊的 QQ 号、没人收到；deny = 有人私聊发「/法庭 体检」被拒（不是 AstrBot 管理员）。
+        体检「AstrBot 的管理员 ID 里没有 QQ 号」那一条有数才变建议；体检缓存作废，面板下一次就看得到"""
+        try:
+            self.unreached[key] = min(int(self.unreached.get(key) or 0) + 1, UNREACHED_MAX)
+            self._dirty = True
+            self._ck_cache = None
+        except Exception:
+            pass
 
     def _oops(self, where, e, tag=TAG):
         """出错了：这条照常处理（不能连累 AstrBot 回话），记一笔日志（同一处 60 秒内只记一次）"""
@@ -1653,9 +1716,12 @@ class FatfishCourt(Star):
             return CHECK_CHAT_MAX
         return self._c("judge_daily_max", CHECK_DAILY_DEFAULT)
 
-    def _check_take(self, uid, now=None):
+    def _check_take(self, uid, now=None, conv=""):
         """纠错庭的核对先占名额（每天最多 judge_daily_max 次 —— 退到对话模型时按 _check_cap、同一个人每小时最多 judge_hourly_per_user 次）
-        → (票 / None, 不核对的原因)"""
+        → (票 / None, 不核对的原因)。v0.5.0（十一.4）：面板「这一阵」设了这个群 / 所有群 / 私聊先别核对 → 不占、不核对（只立案）"""
+        held = self._held("nocheck", self._hkey_umo(conv)) if conv else self._held("nocheck", "")
+        if held:
+            return None, held
         tk, why, say = self.spend.take(
             USE_CHECK,
             daily_max=self._check_cap(),
@@ -1698,7 +1764,7 @@ class FatfishCourt(Star):
                 until = self.spend.breaker(tk.use)
                 logger.warning(
                     f"{tag} 「{tk.use}」连着失败 {FAIL_MAX} 次（最后一次：{fk.clip(why, 30)}）：先停到 {clock.fmt('%H:%M', until)}"
-                    f"（熔断 10 分钟、到点自动恢复）→ 这段时间{AFTER.get(tk.use, '不调模型')}（这条今天只说一次）"
+                    f"（先停 10 分钟、到点自动恢复）→ 这段时间{AFTER.get(tk.use, '不调模型')}（这条今天只说一次）"
                 )
         except Exception:
             pass
@@ -1888,7 +1954,7 @@ class FatfishCourt(Star):
         tk = ticket
         try:
             if tk is None:
-                tk, why = self._check_take(uid)
+                tk, why = self._check_take(uid, conv=conv)
                 if tk is None:
                     logger.info(f"{TAG} 核对 #{case.get('id')}：{why}，这次不核对")
                     return None
@@ -2171,11 +2237,14 @@ class FatfishCourt(Star):
         to = self._notify_to()
         p = self._platform()
         if not to or p is None:
+            if not to:  # v0.5.0：体检那一条有数才变建议（QQ 没连上是另一项「QQ 连没连上」管）
+                self._unreach("notify")
             # v0.4.0 复查：不再把通知原文（立案原因、申诉原话 —— 里面常带别人的名字）打进日志：只写是哪一条、关于谁（打码），
             # 内容在面板和指令里看（新装没填「通知谁」时每个案子、每条申诉都走这一行，是最常见的日志）
             logger.info(
-                f"{BTAG} 没有能私聊的管理员（AstrBot 的管理员 / 配置「通知谁」里没有 QQ 号）：{self._note_kind(text)}{self._note_who(text)}"
-                "没发出去 —— 去面板「拉黑庭」，或者 AstrBot 管理员私聊机器人发 /法庭 案子、/法庭 申诉 看"
+                f"{BTAG} 没有能私聊的管理员（AstrBot 的「管理员 ID」、本插件的「通知谁」里都没有 QQ 号）：{self._note_kind(text)}{self._note_who(text)}"
+                f"没发出去 —— 填上「通知谁」（{self._wh('plugin:block.notify_to')}），以后的就发得出去；这一条去 {PANEL_AT}→「拉黑庭」"
+                "看，或者 AstrBot 管理员私聊机器人发 /法庭 案子、/法庭 申诉"
             )
             return False
         ok = False
@@ -2294,9 +2363,10 @@ class FatfishCourt(Star):
     # ───────── 钩子：拉黑庭门口（每条消息最先）─────────
     @filter.event_message_type(filter.EventMessageType.ALL, priority=GATE_PRIORITY)
     async def on_gate(self, event: AstrMessageEvent):
-        """永久不理 / 冷却中 / 审理中的人：冲机器人说的只当证据收、申诉转给管理员，然后拦下（谁都看不到、不回、不进记录）。
-        v0.4.0 批 5（court-C2 的一半）：他的加群申请 / 邀请、他的通知（撤回、进退群、禁言…）不拦，交给后面的插件（进群审核、群管照常管他）；
-        他的话、戳机器人、加好友照旧拦；block.hide_all 打开 = 以前那样什么都拦"""
+        """被冷却、永久不理、审理中的人：他冲机器人说的只当证据收、申诉转给管理员，别的都拦下（谁都看不到、不回）。"""
+        # 永久不理 / 冷却中 / 审理中的人：冲机器人说的只当证据收、申诉转给管理员，然后拦下（谁都看不到、不回、不进记录）。
+        # v0.4.0 批 5（court-C2 的一半）：他的加群申请 / 邀请、他的通知（撤回、进退群、禁言…）不拦，交给后面的插件（进群审核、群管照常管他）；
+        # 他的话、戳机器人、加好友照旧拦；block.hide_all 打开 = 以前那样什么都拦
         try:
             await self._gate(event)
         except Exception as e:
@@ -2624,8 +2694,9 @@ class FatfishCourt(Star):
     # ───────── 钩子：每条消息（纠错庭，跟 v0.1.0 一样）─────────
     @filter.event_message_type(filter.EventMessageType.ALL, priority=LISTEN_PRIORITY)
     async def on_message(self, event: AstrMessageEvent):
-        """记最近的聊天；有人说它说错了 → 立案、后台核对；验证程序判它没过 → 记一次。都不拦（不 stop_event）。
-        v0.4.0：止损中的人在这里就挡 AstrBot 默认的叫模型（_stop_gate）；这一轮要查「只发数字」→ 关掉这一轮的流式（_on_message 里）"""
+        """记最近的聊天；有人说它说错了就立案、后台核对；验证程序判它没过就记一次（都不拦）。"""
+        # 记最近的聊天；有人说它说错了 → 立案、后台核对；验证程序判它没过 → 记一次。都不拦（不 stop_event）。
+        # v0.4.0：止损中的人在这里就挡 AstrBot 默认的叫模型（_stop_gate）；这一轮要查「只发数字」→ 关掉这一轮的流式（_on_message 里）
         try:
             self._on_message(event)
         except Exception as e:
@@ -2656,8 +2727,9 @@ class FatfishCourt(Star):
 
     @filter.event_message_type(filter.EventMessageType.ALL, priority=TAIL_PRIORITY)
     async def on_tail(self, event: AstrMessageEvent):
-        """最后跑的消息 handler（v0.4.0）：入口挡下的这一轮（止损中）→ 替天使之心把它登记的「处理中」记成结束
-        （它在自己的 handler 里登记，比我们的入口晚；不收口它要等 300 秒，这期间那个群谁 @ 都不回），再记一次「止损不回」"""
+        """法庭拦下的那一轮：装了天使之心时替它收尾，免得它卡住几分钟不回。"""
+        # 最后跑的消息 handler（v0.4.0）：入口挡下的这一轮（止损中）→ 替天使之心把它登记的「处理中」记成结束
+        # （它在自己的 handler 里登记，比我们的入口晚；不收口它要等 300 秒，这期间那个群谁 @ 都不回），再记一次「止损不回」
         try:
             self._on_tail(event)
         except Exception as e:
@@ -2733,7 +2805,8 @@ class FatfishCourt(Star):
                 self._bump("cases")
                 check_on = self._on("check")
                 # v0.4.0：先占名额（花费账本「核对」：今天的上限、这个人这一小时的上限、熔断）—— 同步的，并发也不超
-                tk, nwhy = self._check_take(uid, now) if check_on else (None, "")
+                # v0.5.0：面板「这一阵」设了先别核对 → 不占（日志写「面板设了先别核对（到 16:00）：只记不核对」）
+                tk, nwhy = self._check_take(uid, now, conv) if check_on else (None, "")
                 quota = tk is not None
                 logger.info(
                     f"{TAG} 立案 #{r['id']} {self._nl(name, uid)}{'（管理员）' if admin else ''}：{r['kind']}"
@@ -2822,7 +2895,8 @@ class FatfishCourt(Star):
     # ───────── 钩子：每条消息（拉黑庭记卷宗材料 + 冒充核对）─────────
     @filter.event_message_type(filter.EventMessageType.ALL, priority=RECORD_PRIORITY)
     async def on_record(self, event: AstrMessageEvent):
-        """拉黑庭记一笔（谁冲机器人说了什么，开庭时拼卷宗）；冒充核对。都不拦"""
+        """拉黑庭记下谁冲机器人说了什么（开庭时拼卷宗），顺便做冒充核对；都不拦。"""
+        # 拉黑庭记一笔（谁冲机器人说了什么，开庭时拼卷宗）；冒充核对。都不拦
         try:
             self._on_record(event)
         except Exception as e:
@@ -2844,6 +2918,7 @@ class FatfishCourt(Star):
         uid, sid = str(event.get_sender_id() or ""), str(event.get_self_id() or "")
         if not uid or uid == sid:
             return
+        self._saw(event)  # v0.5.0（十一.4）：见过的群（「这一阵」选群下拉用）
         text = self._text(event)
         if not text:
             return
@@ -2903,8 +2978,9 @@ class FatfishCourt(Star):
     # ───────── 钩子：要叫模型之前 ─────────
     @filter.on_waiting_llm_request(priority=WAIT_PRIORITY)
     async def on_waiting(self, event: AstrMessageEvent):
-        """止损中不回、等核对。v0.4.0：默认的叫模型那条路已经在消息入口挡了（4.30 的运行中追加在这个钩子之前就截走了）；
-        这道闸照旧留着，管插件自己 request_llm 的那条路"""
+        """叫模型之前：止损中的人不回；有人刚指出它说错了，先等一会儿核对结果。"""
+        # 止损中不回、等核对。v0.4.0：默认的叫模型那条路已经在消息入口挡了（4.30 的运行中追加在这个钩子之前就截走了）；
+        # 这道闸照旧留着，管插件自己 request_llm 的那条路
         try:
             if not await self._hook_ok(event):
                 return
@@ -2954,8 +3030,9 @@ class FatfishCourt(Star):
     # ───────── 钩子：回话请求 ─────────
     @filter.on_llm_request(priority=REQ_PRIORITY)
     async def on_llm_req(self, event: AstrMessageEvent, req: ProviderRequest):
-        """给模型的状态（只放本轮临时段：TextPart.mark_as_temp；拿不到 TextPart 这一轮不加；不碰 req.contexts、不改 system_prompt）。
-        v0.4.0：这个会话在 WebUI 里关了本插件（4.29.4 钩子照样派发）→ 什么都不加，只把立案工具摘掉"""
+        """把核对结果、教训、冒充核对和拉黑庭判完的那一行告诉模型这一轮（不进对话记录）。"""
+        # 给模型的状态（只放本轮临时段：TextPart.mark_as_temp；拿不到 TextPart 这一轮不加；不碰 req.contexts、不改 system_prompt）。
+        # v0.4.0：这个会话在 WebUI 里关了本插件（4.29.4 钩子照样派发）→ 什么都不加，只把立案工具摘掉
         allowed = await self._hook_ok(event)
         self._note_seen(event)  # v0.4.0 批 8：体检看会话开关用（最近见过的几个会话，只在内存里）
         # v0.4.0 复查（4.30 兼容）：不是真人发的回合（定时任务 / 后台任务的唤醒、插件造的事件）→ 不拿走他一次性的状态
@@ -2999,7 +3076,8 @@ class FatfishCourt(Star):
 
     @filter.on_llm_request(priority=LATE_PRIORITY)
     async def on_llm_req_late(self, event: AstrMessageEvent, req: ProviderRequest):
-        """最后一步：防伪造（AstrBot 的群聊上下文这时候已经加进来了）。只在有人手打了本插件的标记时改（加「他打的字：」）"""
+        """有人手打了法庭给模型的那种标题时，标成「他打的字」，免得模型当真。"""
+        # 最后一步：防伪造（AstrBot 的群聊上下文这时候已经加进来了）。只在有人手打了本插件的标记时改（加「他打的字：」）
         try:
             if not await self._hook_ok(event):
                 return
@@ -3093,8 +3171,11 @@ class FatfishCourt(Star):
 
     def _tool_ok(self, event):
         """这一轮给不给模型立案的工具：拉黑庭开着、「模型能自己立案」开着、这个场合（群聊 / 私聊）开着、存档没坏；
-        v0.4.0 批 5（court-18 ①）：block.skip_groups 里的群不给（被挡的人在这些群照样被挡：名单是全局的）"""
+        v0.4.0 批 5（court-18 ①）：block.skip_groups 里的群不给（被挡的人在这些群照样被挡：名单是全局的）；
+        v0.5.0（十一.4）：面板「这一阵」设了这个群 / 所有群 / 私聊先不立案 → 不给（到点自己恢复；跟配置谁更严听谁的）"""
         if not self._block_on() or not self._bon("model_file") or self.store.broken:
+            return False
+        if self._held("nofile", self._hkey(event)):
             return False
         if event.is_private_chat():
             return self._bon("private")
@@ -3194,9 +3275,10 @@ class FatfishCourt(Star):
     # ───────── 钩子：发送前 ─────────
     @filter.on_decorating_result(priority=DECO_PRIORITY)
     async def on_decorate(self, event: AstrMessageEvent):
-        """只发数字的检查（非流式；流式那一轮在消息 handler 里就关了流式）。v0.4.0：会话里关了本插件 → 不管。
-        v0.4.0 复查：查完（只发数字改写之后）存下模型这一条回复的字（fk.snapshot_reply_text）—— AstrBot 在所有发送前钩子之后才做
-        TTS / 文转图（两版 result_decorate/stage.py），发送阶段又把语音从链里摘掉：开着这两样时发完那一步链里没有字了，靠这一份记"""
+        """发出去之前：要只发数字的那一轮查一遍格式，取不出数字就让模型重写或者不发。"""
+        # 只发数字的检查（非流式；流式那一轮在消息 handler 里就关了流式）。v0.4.0：会话里关了本插件 → 不管。
+        # v0.4.0 复查：查完（只发数字改写之后）存下模型这一条回复的字（fk.snapshot_reply_text）—— AstrBot 在所有发送前钩子之后才做
+        # TTS / 文转图（两版 result_decorate/stage.py），发送阶段又把语音从链里摘掉：开着这两样时发完那一步链里没有字了，靠这一份记
         try:
             if not await self._hook_ok(event):
                 return
@@ -3289,8 +3371,9 @@ class FatfishCourt(Star):
     # ───────── 钩子：发完一句 ─────────
     @filter.after_message_sent(priority=SENT_PRIORITY)
     async def after_sent(self, event: AstrMessageEvent):
-        """记它说了什么（非流式的那一轮）。v0.4.0：取字改用 fk.reply_text（活人感刹车后只算真发出去的 → 发送前存下的 → 链里的字；
-        AstrBot 的报错文案不算 —— 4.30 请求前就失败的那几种会当普通结果发出去、也会到这里）；流式那一轮一轮结束时记过了 → 不重复记"""
+        """记下它刚说了什么（拼卷宗、核对时用）。"""
+        # 记它说了什么（非流式的那一轮）。v0.4.0：取字改用 fk.reply_text（活人感刹车后只算真发出去的 → 发送前存下的 → 链里的字；
+        # AstrBot 的报错文案不算 —— 4.30 请求前就失败的那几种会当普通结果发出去、也会到这里）；流式那一轮一轮结束时记过了 → 不重复记
         if not await self._hook_ok(event):
             return
         if fk.get_extra(event, NOTED_KEY) == "stream":
@@ -3381,10 +3464,11 @@ class FatfishCourt(Star):
     # ───────── 钩子：模型回完 / 一轮结束（v0.4.0 流式输出，court-08）─────────
     @filter.on_llm_response(priority=RESP_PRIORITY)
     async def on_llm_resp(self, event: AstrMessageEvent, resp=None):
-        """开着流式输出的那一轮（AstrBot 边生成边发：发送前的钩子拿不到全文，发完那个钩子不来）：先存下模型这一条回复的原文
-        （fk.response_text：去掉思考；role=err、「Output stopped.」、AstrBot 的报错开头都不算）。4.30 一轮里可能来好几次
-        （每次不带工具调用的回复都来；运行中追加时同一轮会来好几次）→ 后来的盖掉前面的，一轮结束时（on_agent_done）只记最后一条。
-        非流式的那一轮什么都不做（照旧在发完那一步记）。只看不改"""
+        """开着流式输出时，先存下模型这一轮回复的原文（只看不改）。"""
+        # 开着流式输出的那一轮（AstrBot 边生成边发：发送前的钩子拿不到全文，发完那个钩子不来）：先存下模型这一条回复的原文
+        # （fk.response_text：去掉思考；role=err、「Output stopped.」、AstrBot 的报错开头都不算）。4.30 一轮里可能来好几次
+        # （每次不带工具调用的回复都来；运行中追加时同一轮会来好几次）→ 后来的盖掉前面的，一轮结束时（on_agent_done）只记最后一条。
+        # 非流式的那一轮什么都不做（照旧在发完那一步记）。只看不改
         try:
             if not await self._hook_ok(event):
                 return
@@ -3409,9 +3493,10 @@ class FatfishCourt(Star):
 
     @filter.on_agent_done(priority=DONE_PRIORITY)
     async def on_agent_done(self, event: AstrMessageEvent, run_context=None, resp=None):
-        """一轮结束（两版都在最后一次 on_llm_response 之后来、一轮只来一次：4.29.4 core/astr_agent_hooks.py:23-41 先派发
-        on_llm_response 再派发 on_agent_done；4.30 agent/runners/tool_loop_agent_runner.py _finish_run 只调一次）
-        → 流式那一轮在这里记「它说了什么」（模型最后一条回复的原文，标「流式，可能没全发出去」；一轮只记一次）"""
+        """一轮结束：开着流式输出的那一轮在这里记下它说了什么。"""
+        # 一轮结束（两版都在最后一次 on_llm_response 之后来、一轮只来一次：4.29.4 core/astr_agent_hooks.py:23-41 先派发
+        # on_llm_response 再派发 on_agent_done；4.30 agent/runners/tool_loop_agent_runner.py _finish_run 只调一次）
+        # → 流式那一轮在这里记「它说了什么」（模型最后一条回复的原文，标「流式，可能没全发出去」；一轮只记一次）
         try:
             if not await self._hook_ok(event):
                 return
@@ -3626,6 +3711,9 @@ class FatfishCourt(Star):
         """模型立案：场合 → 对谁（只认一字不差的）→ 这个说话人这一小时的次数 → QQ 群身份 → flow.file（带上限以后怎么办、保护原因）"""
         self._refresh_cfg()
         if not self._tool_ok(event):
+            held = self._held("nofile", self._hkey(event)) if self._block_on() else ""
+            if held:
+                return f"这个场合先不立案（{held}）：这次没立案。"
             if not event.is_private_chat() and self._skip_group(event) and self._block_on():
                 return "这个群不立案（配置「这些群里不立案」）：这次没立案。"
             return "这个场合不能立案（拉黑庭 / 模型立案 / 这个场合的立案开关关着）。"
@@ -4087,13 +4175,15 @@ class FatfishCourt(Star):
     @filter.permission_type(filter.PermissionType.ADMIN)
     @fixup_cmd.command("教训")
     async def cmd_lessons(self, event: AstrMessageEvent, page: str = "1"):
-        """看教训：/纠错 教训 [第几页]（v0.4.0 复查：群里只列本群的、私聊的 AstrBot 管理员看全部；都打码）"""
+        """看教训：/纠错 教训 [第几页]（群里只列这个群记的）。"""
+        # 看教训：/纠错 教训 [第几页]（v0.4.0 复查：群里只列本群的、私聊的 AstrBot 管理员看全部；都打码）
         yield event.plain_result(self.lessons_text(page, self._policy(event)))
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @fixup_cmd.command("删")
     async def cmd_del(self, event: AstrMessageEvent, lid: str = ""):
-        """删一条教训：/纠错 删 <编号> [确认]（v0.4.0 复查，统一做法一.4：不带「确认」只说会删哪条，带了才删、记一条审计）"""
+        """删一条教训：/纠错 删 <编号> [确认]（不带「确认」只说会删哪条）。"""
+        # 删一条教训：/纠错 删 <编号> [确认]（v0.4.0 复查，统一做法一.4：不带「确认」只说会删哪条，带了才删、记一条审计）
         tail = self._cmd_tail(event, "删")
         words = str(tail if tail is not None else (lid or "")).split()
         confirm = CONFIRM in words
@@ -4127,8 +4217,9 @@ class FatfishCourt(Star):
     @filter.permission_type(filter.PermissionType.ADMIN)
     @fixup_cmd.command("忘记")
     async def cmd_forget(self, event: AstrMessageEvent, qq: str = ""):
-        """删掉某个人的数据：/纠错 忘记 <谁> [确认]（名单序号 / 人#编码 / @他 / 引用他的消息 / QQ 号；
-        v0.4.0 复查：用序号 / 编码 / @ / 引用指人的，先回会删哪些，带「确认」才删）"""
+        """删掉某个人的数据：/纠错 忘记 <谁> [确认]（两个庭的都删）。"""
+        # 删掉某个人的数据：/纠错 忘记 <谁> [确认]（名单序号 / 人#编码 / @他 / 引用他的消息 / QQ 号；
+        # v0.4.0 复查：用序号 / 编码 / @ / 引用指人的，先回会删哪些，带「确认」才删）
         r, p = self._forget_cmd(event, qq, CMD)
         if r is None:
             yield event.plain_result(
@@ -4145,7 +4236,8 @@ class FatfishCourt(Star):
 
     @fixup_cmd.command("忘记我")
     async def cmd_forget_me(self, event: AstrMessageEvent):
-        """删掉我自己的数据（谁都能用；只按 QQ 号删）。v0.4.0 复查：10 分钟里真删过一次 → 先不再删（不再清一遍备份）"""
+        """删掉我自己的数据（谁都能用，只按 QQ 号删）。"""
+        # 删掉我自己的数据（谁都能用；只按 QQ 号删）。v0.4.0 复查：10 分钟里真删过一次 → 先不再删（不再清一遍备份）
         yield event.plain_result(self._forget_me(event))
 
     # 「忘记」用这几种写法指人时先预览、带「确认」才删（统一做法一.4；名单序号写错一位就删错人）；手打的 QQ 号照旧马上删
@@ -4244,9 +4336,11 @@ class FatfishCourt(Star):
         """「/纠错」：开关、今天的数、正在纠错的人（v0.4.0：名字打码；群里只列这个群的）"""
         st = self._today()
         c = self.lessons.counts()
+        held = self.holds.text()
         lines = [
             f"鱼力max · 法庭 · 纠错庭 v{VERSION}"
-            + ("" if self._enabled() else "（纠错庭关着：什么都不做）"),
+            + ("" if self._enabled() else f"（纠错庭关着：什么都不做；{self._wh('plugin:fixup.enabled')}）"),
+        ] + ([held] if held else []) + [
             f"有人指出说错了：{'开' if self._on('court_enable') else '关'}（核对{'开' if self._on('check') else '关'}）"
             f"　格式 / 验证要求：{'开' if self._on('verify_enable') else '关'}"
             f"　群聊：{'开' if self._on('group') else '关'}　私聊：{'开' if self._on('private') else '关'}",
@@ -4262,7 +4356,7 @@ class FatfishCourt(Star):
             else (
                 f"核对时上网查：开（AstrBot 的网页搜索：{w['why']}）· 今天查了 {w['today']} 次、带上 {w['used']} 次（上限 {w['limit']}）"
                 if w["ready"]
-                else f"核对时上网查：开，但{w['why']}（先不查）"
+                else f"核对时上网查：开，但{w['why']}（先不查；{self._wh('astrbot:provider_settings.websearch_provider')}）"
             )
         )
         lines.append(self._spend_line((USE_CHECK, USE_REWRITE)))  # v0.4.0（court-23）：今天核对 / 重写调了几次、多少 token
@@ -4329,12 +4423,12 @@ class FatfishCourt(Star):
             )
             return
         if not self._block_on():
-            yield event.plain_result("拉黑庭关着（配置「拉黑庭」）。")
+            yield event.plain_result(f"拉黑庭关着（{self._wh('plugin:block.enabled')}）。")
             return
         if not self.flow.on("admin_file"):  # v0.2.0：默认关（法庭是自动的，管理员只管申诉和撤销）
             yield event.plain_result(
                 "管理员立案关着：法庭是自动的（机器人遇到真越线的人自己立案），管理员只管申诉和撤销。"
-                "要用的话打开配置「拉黑庭 → 管理员能用指令立案」。"
+                f"要用的话打开它（{self._wh('plugin:block.admin_file')}）。"
             )
             return
         if p["err"]:
@@ -4568,7 +4662,7 @@ class FatfishCourt(Star):
         lines = [
             f"试审 {p['shown']}（{pv['stage']}：{pv['stage_why']}）：拿他现在的卷宗调一次法官，照真庭审那样核对引用、封顶，"
             "告诉你本来会怎样 —— 什么都不执行（不立案、不冷却、不通知他、不给模型留话、不算每天开庭的次数）。",
-            f"法官模型：{pid or '没有（配置「拉黑庭 → 法官用哪个模型」，或者先给 AstrBot 配一个对话模型）'}"
+            f"法官模型：{pid or '没有（选一个：' + self._wh('plugin:block.judge_provider_id') + '；或者先给 AstrBot 配一个对话模型：' + self._wh('astrbot:agent_runner.config.model.provider_id') + '）'}"
             f"；卷宗约 {fk.fmt_count(pv['chars'])} 字（加上判断规则约 {fk.fmt_count(pv['sys_chars'])} 字），开思考的模型还要算思考的 token。",
             f"会花一次法官的钱、算进今天试审的名额：每天最多 {lim} 次，今天还剩 {left} 次（不占真开庭的法官名额）。",
         ]
@@ -4577,7 +4671,7 @@ class FatfishCourt(Star):
         if not pv["n_own"]:
             lines.append(f"卷宗里没有他冲机器人说的话（法庭只记最近 {pv['days']} 天的）：只有那种话能当证据，法官多半判轻的。")
         if pid and left <= 0:
-            lines.append("今天的试审用完了：明天再试，或者调大配置「拉黑庭 → 试审每天最多调几次法官」。")
+            lines.append(f"今天的试审用完了：明天再试，或者调大它（{self._wh('plugin:block.dryrun_daily')}）。")
         elif pid:
             lines.append(f"确认就发：/法庭 试审 {self._ref_of(p)} 确认")
         return "\n".join(lines)
@@ -4666,17 +4760,18 @@ class FatfishCourt(Star):
             yield event.plain_result(self._dry_intro(p, pv, pid, lim, left))
             return
         if not pid:
-            yield event.plain_result("没有能用的法官模型（配置「拉黑庭 → 法官用哪个模型」，或者先给 AstrBot 配一个对话模型）：这次不调。")
+            yield event.plain_result(f"没有能用的法官模型（选一个：{self._wh('plugin:block.judge_provider_id')}；"
+                                     f"或者先给 AstrBot 配一个对话模型：{self._wh('astrbot:agent_runner.config.model.provider_id')}）：这次不调。")
             return
         if left <= 0:
             yield event.plain_result(
-                f"今天的试审用完了（每天最多 {lim} 次，配置「拉黑庭 → 试审每天最多调几次法官」）：这次不调法官。"
+                f"今天的试审用完了（每天最多 {lim} 次，{self._wh('plugin:block.dryrun_daily')}）：这次不调法官。"
             )
             return
         brk = self.spend.breaker(USE_DRY)
         if brk:
             yield event.plain_result(
-                f"试审连着失败 {FAIL_MAX} 次，先停到 {clock.fmt('%H:%M', brk)}（熔断 10 分钟、到点自动恢复）：这次不调法官。"
+                f"试审连着失败 {FAIL_MAX} 次，先停到 {clock.fmt('%H:%M', brk)}（先停 10 分钟、到点自动恢复）：这次不调法官。"
             )
             return
         busy = self.__dict__.setdefault("_dry_busy", set())
@@ -4714,7 +4809,8 @@ class FatfishCourt(Star):
     @filter.permission_type(filter.PermissionType.ADMIN)
     @court_cmd.command("自检")
     async def court_selftest(self, event: AstrMessageEvent):
-        """改名了（v0.4.0）：拿 19 个情景跑法官（会花钱）现在叫 /法庭 试判；只读检查是 /法庭 体检。这一条只回一句指路，不调模型"""
+        """以前的「自检」：现在只回一句指路（只读检查发 /法庭 体检，跑法官模型发 /法庭 试判）。"""
+        # 改名了（v0.4.0）：拿 19 个情景跑法官（会花钱）现在叫 /法庭 试判；只读检查是 /法庭 体检。这一条只回一句指路，不调模型
         yield event.plain_result(SELFTEST_MOVED)
 
     def _try_cases(self):
@@ -4761,7 +4857,7 @@ class FatfishCourt(Star):
             return
         if not pid:
             yield event.plain_result(
-                "没有能用的法官模型（配置「拉黑庭 → 法官用哪个模型」，或者先给 AstrBot 配一个对话模型）。"
+                f"没有能用的法官模型（选一个：{self._wh('plugin:block.judge_provider_id')}；或者先给 AstrBot 配一个对话模型：{self._wh('astrbot:agent_runner.config.model.provider_id')}）。"
             )
             return
         if not n:
@@ -4770,12 +4866,12 @@ class FatfishCourt(Star):
         brk = self.spend.breaker(USE_TRY)
         if brk:
             yield event.plain_result(
-                f"试判连着失败 {FAIL_MAX} 次，先停到 {clock.fmt('%H:%M', brk)}（熔断 10 分钟、到点自动恢复）：这次不跑。"
+                f"试判连着失败 {FAIL_MAX} 次，先停到 {clock.fmt('%H:%M', brk)}（先停 10 分钟、到点自动恢复）：这次不跑。"
             )
             return
         if left < need:
             yield event.plain_result(
-                f"今天试判还能调 {left} 次法官（每天最多 {lim} 次，配置「拉黑庭 → 试判每天最多调几次法官」），"
+                f"今天试判还能调 {left} 次法官（每天最多 {lim} 次，{self._wh('plugin:block.selftest_daily')}），"
                 f"跑这一轮要 {n} × {rep} = {need} 次：不开始。"
                 + ("少跑几次（/法庭 试判 确认 1），或者明天再试。" if rep > 1 and left >= n else "明天再试，或者调大那一项。")
             )
@@ -4826,8 +4922,9 @@ class FatfishCourt(Star):
     @filter.permission_type(filter.PermissionType.ADMIN)
     @court_cmd.command("忘记")
     async def court_forget(self, event: AstrMessageEvent, qq: str = ""):
-        """删掉某个人的数据：/法庭 忘记 <谁> [确认]（跟 /纠错 忘记 一样，两个庭的都删；v0.4.0 复查：用序号 / 编码 / @ / 引用指人的先预览，
-        带「确认」才删）"""
+        """删掉某个人的数据：/法庭 忘记 <谁> [确认]（跟 /纠错 忘记 一样，两个庭的都删）。"""
+        # 删掉某个人的数据：/法庭 忘记 <谁> [确认]（跟 /纠错 忘记 一样，两个庭的都删；v0.4.0 复查：用序号 / 编码 / @ / 引用指人的先预览，
+        # 带「确认」才删）
         r, p = self._forget_cmd(event, qq, COURT_CMD)
         if r is None:
             yield event.plain_result(p["err"] or f"用法：/法庭 忘记 <谁>（{WHO_FORMS}）")
@@ -4842,7 +4939,8 @@ class FatfishCourt(Star):
 
     @court_cmd.command("忘记我")
     async def court_forget_me(self, event: AstrMessageEvent):
-        """删掉我自己的数据（谁都能用；只按 QQ 号删）。v0.4.0 复查：10 分钟里真删过一次 → 先不再删"""
+        """删掉我自己的数据（谁都能用，只按 QQ 号删）。"""
+        # 删掉我自己的数据（谁都能用；只按 QQ 号删）。v0.4.0 复查：10 分钟里真删过一次 → 先不再删
         yield event.plain_result(self._forget_me(event))
 
     @filter.command(APPEAL_CMD)
@@ -4868,9 +4966,10 @@ class FatfishCourt(Star):
             k = c.get("result") or c.get("state") or "?"
             res[k] = res.get(k, 0) + 1
         st = self._today()
-        lines = ([str(head)] if head else []) + [
+        held = self.holds.text()  # v0.5.0（十一.6）：第一行下面写现在的临时设置（面板「这一阵」设的）
+        lines = ([str(head)] if head else []) + ([held] if held else []) + [
             f"鱼力max · 法庭 v{VERSION}"
-            + ("" if self._court_on() else "（总开关关着：什么都不做）"),
+            + ("" if self._court_on() else f"（「开启 鱼力max · 法庭」关着：什么都不做；{self._wh('plugin:court.enabled')}）"),
             f"纠错庭：{'开' if self._enabled() else '关'}（看「/纠错」）",
             f"拉黑庭：{'开' if self._block_on() else '关'}　模型立案：{'开' if self._bon('model_file') else '关'}"
             f"　群聊立案：{'开' if self._bon('group') else '关'}　私聊立案：{'开' if self._bon('private') else '关'}"
@@ -4890,7 +4989,8 @@ class FatfishCourt(Star):
         ]
         if self.store.broken:
             lines.append(
-                f"存档{self.store.broken}：拉黑庭只读不写（修好、删掉 block.json 或者换成 backups/ 里前几天的备份，再重载插件）"
+                f"存档{self.store.broken}：拉黑庭只读不写（{checkup.STORE_WHERE.replace('/（', '/block.json（')}："
+                f"修好、删掉它或者换成 backups/ 里前几天的备份，再重载插件：{self._wh('card:reload')}）"
             )
         if self.selftest_last:  # v0.4.0 批 7：「自检」改名「试判」（存档里还是 selftest 那一项）
             lines.append(
@@ -4903,7 +5003,7 @@ class FatfishCourt(Star):
             left = 0.0
         if left > 0:
             lines.append(
-                f"排障：日志里显示原号（还剩 {int(left // 60) + 1} 分钟，到点自动当关；配置「总开关 → 排障：日志里显示原号」）"
+                f"排障：日志里显示原号（还剩 {int(left // 60) + 1} 分钟，到点自动回到打码；{self._wh('plugin:court.debug_raw')}）"
             )
         lines.append(
             f"指令：/法庭 体检（只读，装了没反应先发这个）· 立案 <谁> <原因> · 撤销 <谁> · 清掉 <谁>（只清冷却过）· 名单 · 案子 [谁] · 申诉"
@@ -5322,6 +5422,18 @@ class FatfishCourt(Star):
                     "admins_other": sum(1 for x in admins if not x.isdigit() and x != "astrbot")}
 
         put("notify", notify)
+
+        def unreached():
+            # 填好了就清零（v0.5.0）：管理员 ID 里有 QQ 号 → 两个数都清（通知没填「通知谁」时发给管理员）；只填了「通知谁」→ 清通知那个
+            n, u = inp.get("notify"), self.unreached
+            if isinstance(n, dict):
+                for k in (("notify", "deny") if n.get("admins") else ("notify",) if n.get("to") else ()):
+                    if u.get(k):
+                        u[k] = 0
+                        self._dirty = True
+            return {"notify": int(u.get("notify") or 0), "deny": int(u.get("deny") or 0)}
+
+        put("unreached", unreached)
         put("modes", lambda: {"friend": str(self.flow.cfg.get("friend_mode") or ""), "wipe": str(self.flow.cfg.get("wipe_mode") or "")})
 
         def web():
@@ -5341,7 +5453,7 @@ class FatfishCourt(Star):
                     "strategy": str(ps.get("unsupported_streaming_strategy") or "")}
 
         put("stream", stream)
-        put("tz", lambda: {"label": clock.label(), "doctor": self.tzc.doctor()})
+        put("tz", lambda: {"label": clock.label(), "doctor": self.tzc.doctor(), "name": str(self.tzc.name() or "")})
         put("store", self._ck_store)
         put("spend", lambda: self._ck_spend(inp.get("switch") or {}))
         put("clamped", lambda: [dict(x, desc=str(_schema_item(*str(x.get("key") or ".").split(".", 1)).get("description") or ""))
@@ -5352,6 +5464,7 @@ class FatfishCourt(Star):
         except Exception:
             pass
         put("today", self._ck_today)
+        put("holds", lambda: {"n": len(self.holds.rows()), "text": self.holds.text()})  # v0.5.0：面板「这一阵」设的（有才写一条提示）
         return inp
 
     async def checkup_report(self, phase="cmd", max_age=checkup.CACHE_SEC, force=False):
@@ -5365,11 +5478,12 @@ class FatfishCourt(Star):
         return rep
 
     async def _boot_checkup(self, phase):
-        """开机那两次（initialize；_boot_later 里 QQ 连上以后）：跑一次体检，只把错误和警告写进日志（一条一行：错误打 warning、
-        警告打 info）+ 一行汇总；同一行这次运行里不写两遍，没有新问题行就不再写汇总。体检自己没跑完只记一行 debug，不连累开机"""
+        """开机那两次（initialize；_boot_later 里 QQ 连上以后）：跑一次体检，只把要处理和建议写进日志（一条一行，打 warning；
+        提示不写）+ 一行汇总；同一行这次运行里不写两遍，没有新问题行就不再写汇总。体检自己没跑完只记一行 debug，不连累开机"""
         try:
             rep = await self.checkup_report(phase=phase, force=True)
-            lines = checkup.log_lines(rep)
+            # v0.5.0（十.1，fishkit.check_log）：只写要处理 / 建议（提示不写成警告）+ 一行汇总「体检（开机）：…」
+            lines = checkup.log_lines(rep, why=CK_WHY.get(phase, ""))
             if len(self._ck_logged) > 500:  # 开了很多天、问题行的字一直在变（熔断到几点）：别越攒越多
                 self._ck_logged.clear()
             new = [(lv, t) for lv, t in lines[:-1] if t not in self._ck_logged]
@@ -5429,7 +5543,10 @@ class FatfishCourt(Star):
             if not self._ck_gate.allow(f"deny|{gid}|{uid}", now):
                 return ""
             # v0.4.0 复查（装上就用）：私聊里只认 AstrBot 管理员 —— 说清楚怎么才算（新装时管理员 ID 默认是 astrbot，「通知谁」不算身份）；
-            # 带上他自己的号（私聊回给本人）
+            # 带上他自己的号（私聊回给本人）。v0.5.0：私聊被拒记一笔（多半是装插件的人自己，还没把 QQ 号加进管理员 ID）；
+            # 群里被拒的是普通群友（群主、群管理员在本群能看），不算
+            if not gid:
+                self._unreach("deny")
             return checkup.DENY_TEXT if gid else checkup.deny_private_text(uid)
         if not self._ck_gate.allow(f"g:{gid}" if gid else f"p:{uid}", now):
             return ""
@@ -5449,6 +5566,177 @@ class FatfishCourt(Star):
     #     先预览、带确认码再调才执行（统一做法一.4：后端不再开着一条不确认就删的路）
     #   面板不改任何配置（四.6）：只写去哪改。指令（v0.4.0 复查）：「/纠错 删」、用名单序号 / 人#编码 / @ / 引用指人的「忘记」先预览、
     #     带「确认」才执行（手打 QQ 号的「忘记」、「撤销」照旧立即生效：号是管理员自己一位一位打的）
+    # ───────── v0.5.0（统一做法十一）：去哪改、面板改配置、「这一阵」─────────
+    @staticmethod
+    def _wh(ref, astrbot=""):
+        """ref（plugin:组.键 / astrbot:键 / card:reload / panel:）→ 去哪改那一句（fishkit 1.3.0 的位置表，跟体检同一种写法）。
+        指令回复、日志里用：不知道看的人是哪版 AstrBot 就两版都写（astrbot 给了版本只写那一版的）"""
+        try:
+            return checkup.where_of(ref, astrbot)
+        except Exception:
+            return str(ref or "")
+
+    def _confedit(self):
+        """面板改本插件配置（fishkit ConfEdit：只认 CONF_PANEL 里的键，按 schema 校验，save_config 两版都不重载插件，记下面板改过的）"""
+        if self._conf is None:
+            self._conf = fk.ConfEdit(self.config, checkup.schema(), CONF_PANEL, store=self.st, context=self.context,
+                                     on_change=self._conf_log)
+        return self._conf
+
+    def _conf_log(self, r):
+        """面板改了配置：记一笔打码的审计（日志一行 + 面板操作记录）、体检缓存作废、插件自己缓存的配置现读（_refresh_cfg）"""
+        self._ck_cache = None
+        try:
+            self._refresh_cfg()
+        except Exception as e:
+            self._oops("面板改了配置以后刷新", e, BTAG)
+        lab, a, b = r.get("label"), r.get("old_text"), r.get("new_text")
+        self._audit_add(f"改了配置「{lab}」：{a} → {b}（save_config，不用重载插件）", self.__dict__.get("_web_who") or "WebUI")
+
+    def _hold_log(self, event, h):
+        """「这一阵」设 / 撤 / 到点恢复：记一笔审计（日志一行 + 面板操作记录；只有「所有群 / 私聊 / 群#编码」，没有原号）"""
+        what, where, till = h.get("what") or "", h.get("where") or h.get("show") or "", h.get("until_text") or ""
+        sp = " " if where[-1:].isascii() and where else ""
+        if event == "add":
+            text = f"「这一阵」：{where}{sp}{what}，到 {till} 自己恢复"
+        elif event == "undo":
+            text = f"「这一阵」：撤销了 {where}{sp}{what}（原来到 {till}）"
+        else:
+            text = f"「这一阵」：{where}{sp}{what} 到点了，恢复（原来到 {till}）"
+        try:
+            self._audit_add(text, self.__dict__.get("_web_who") or "WebUI" if event != "expire" else "到点", log=True)
+        except Exception:
+            pass
+
+    def _hkey_umo(self, umo):
+        """会话 → 「这一阵」的群键：私聊「p」、群 masker.key("g", 群号)（12 个字母，存档里不放原号）；认不出 → \"\""""
+        try:
+            p = fk.parse_umo(str(umo or ""))
+        except Exception:
+            return ""
+        if p.get("type") == "private":
+            return "p"
+        gid = str(p.get("group_id") or "")
+        return self.masker.key("g", gid) if gid else ""
+
+    def _hkey(self, event):
+        """事件 → 「这一阵」的群键（私聊「p」；群里 masker.key）"""
+        try:
+            if event.is_private_chat():
+                return "p"
+        except Exception:
+            pass
+        gid = fk.group_id_of(event)
+        return self.masker.key("g", gid) if gid else self._hkey_umo(getattr(event, "unified_msg_origin", ""))
+
+    def _held(self, kind, key):
+        """「这一阵」这个群（或所有群）有没有设这一种 → 原因（「面板设了先不立案（到 16:00）」）/ \"\"（没设）。
+        「所有群」那一条只管群：私聊有自己的「私聊」那一档（key「p」不顺带认「*」）"""
+        try:
+            if key == "p":
+                return self.holds.why(kind, "p", star=False)
+            return self.holds.why(kind, key) if key else self.holds.why(kind)
+        except Exception:
+            return ""
+
+    def _saw(self, event):
+        """群里来了一条真人的消息：记进「见过的群」（「这一阵」选群下拉用；一个群一小时最多写一次，原号只在本插件的数据目录）"""
+        gid = fk.group_id_of(event)
+        if not gid:
+            return False
+        name = ""
+        try:
+            g = getattr(getattr(event, "message_obj", None), "group", None)
+            name = str(getattr(g, "group_name", "") or "")
+            if not name:
+                raw = getattr(getattr(event, "message_obj", None), "raw_message", None)
+                name = str(raw.get("group_name") or "") if hasattr(raw, "get") else ""
+        except Exception:
+            name = ""
+        try:
+            return self.seen.saw(gid, name)
+        except Exception:
+            return False
+
+    def _holds_view(self, now=None):
+        """面板「这一阵」→ 现在临时生效的：fishkit Holds.view()（每行：做了什么 · 哪里 · 到几点 · 撤销；只有群#编码，没有原号）"""
+        try:
+            return self.holds.view(now)
+        except Exception:
+            return {"rows": [], "n": 0}
+
+    def _seen_view(self, full=False):
+        """「这一阵」选群下拉：见过的群 → [{ref, show, name}]（ref 就是存档里的群键 g:…；full 时另带原号、群名）"""
+        try:
+            return self.seen.view(full=full)
+        except Exception:
+            return []
+
+    def _models(self):
+        """选模型的下拉（体检「去改」里画）：fishkit model_choices + 两项各自现在选的（法官 / 核对）找不到的也列上（标「现在找不到」）"""
+        a = str(self.bc.get("judge_provider_id") or "").strip()
+        b = str(self.fc.get("judge_provider_id") or "").strip()
+        try:
+            out = fk.model_choices(self.context, value=a)
+        except Exception:
+            out = []
+        if b and b not in {m.get("id") for m in out}:
+            out.append({"id": b, "model": "", "image": None, "tools": None, "chat": False, "missing": True})
+        return out
+
+    def _ctl_op(self, body, full, who):
+        """面板操控（十一.3、十一.4）：set_conf / conf_ack / hold / unhold —— 都撤得回，不要确认码；改了的记一条打码的审计。
+        hold {kind: nofile | nocheck, scope: * / p / 见过的群的 ref, hours | until: "morning"}：只认 ref（按钮带回来的），不收原号"""
+        op = str(body.get("op") or "")
+        self._web_who = who
+        try:
+            if op == "set_conf":
+                r = self._confedit().set(str(body.get("key") or ""), body.get("value"))
+                if not r.get("ok"):
+                    return {"status": "error", "message": r.get("msg") or "没改成"}
+                self._save(force=True)
+                data = dict(self.panel_state(full), msg=r["msg"])
+                if r.get("undo"):
+                    data["undo"] = r["undo"]
+                return {"status": "ok", "data": data}
+            if op == "conf_ack":
+                self._confedit().ack(body.get("key"))
+                self._save(force=True)
+                return {"status": "ok", "data": dict(self.panel_state(full), msg="好，这一项不再提示。")}
+            if op == "hold":
+                kind, scope = str(body.get("kind") or ""), str(body.get("scope") or "*")
+                if kind not in HOLD_KINDS:
+                    return {"status": "error", "message": "不认识的操作"}
+                if scope in ("*", "p"):
+                    key, show = scope, fk.HOLD_SCOPE[scope]
+                else:
+                    gid = self.seen.from_ref(scope)
+                    if not gid:
+                        return {"status": "error", "message": "认不出是哪个群（页面放久了、或者插件重载过）：刷新一下再选"}
+                    key, show = self.masker.key("g", gid), self.masker.gid(gid)
+                if kind == "nofile" and not self._block_on():
+                    return {"status": "error", "message": f"拉黑庭关着，本来就不立案（{self._wh('plugin:block.enabled')}）"}
+                if kind == "nocheck" and not (self._enabled() and self._on("court_enable") and self._on("check")):
+                    return {"status": "error", "message": "纠错庭现在本来就不核对（纠错庭、「有人指出说错了 → 立案」或「立案后让判断模型核对」关着）"}
+                r = self.holds.add(kind, key, hours=body.get("hours"), until=body.get("until"), show=show)
+                if not r.get("ok"):
+                    return {"status": "error", "message": r.get("msg") or "没设上"}
+                self._save(force=True)  # 马上写盘：设完马上重载 / 重启也还在
+                tail = ("已经在名单上的人照旧挡；管理员「/法庭 立案」照常。" if kind == "nofile"
+                        else "这段时间有人说它错了照样立案、记一笔，只是不调模型核对（不花钱）。")
+                data = dict(self.panel_state(full), msg=r["msg"] + tail)
+                data["undo"] = r["undo"]
+                return {"status": "ok", "data": data}
+            # unhold
+            hid = str(body.get("id") or "")
+            if not hid.startswith(tuple(k + "|" for k in HOLD_KINDS)):
+                return {"status": "error", "message": "认不出要撤哪一条（页面放久了）：刷新一下再点"}
+            r = self.holds.undo(hid)
+            self._save(force=True)
+            return {"status": "ok", "data": dict(self.panel_state(full), msg=r["msg"])}
+        finally:
+            self._web_who = None
+
     def _register_web(self):
         try:
             if (
@@ -5568,7 +5856,7 @@ class FatfishCourt(Star):
     # ───────── v0.4.0 批 9：面板的 state（打码 / 原号）、今天的卡片、花费页、体检 ─────────
     def panel_state(self, full=False):
         """面板 state（统一做法四.3 的骨架要的都在里面）：full=False 打码（_mask_state）；full=True 原号结构（snapshot() 原样，每一项多一个 ref）。
-        两种都带：AstrBot 版本、今天的卡片、「哪里不对」表（跟 README「常见问题」同一份：checkup.TROUBLES）、面板操作记录（打码的）、去哪改配置"""
+        两种都带：AstrBot 版本、今天的卡片、面板操作记录（打码的）、去哪改配置。v0.5.0：「哪里不对」页签没了，不再带那张表（在 README「常见问题」）"""
         raw = self.snapshot()
         self._add_refs(raw)
         out = raw if full else self._mask_state(raw)
@@ -5577,18 +5865,65 @@ class FatfishCourt(Star):
             tz_off = int(off.total_seconds()) if off is not None else None
         except Exception:
             tz_off = None
+        now = time.time()
         out.update(
             astrbot=self._astrbot_ver(),
             masked=not full,
-            now=round(time.time(), 3),
+            now=round(now, 3),
+            at=int(now),  # 面板外壳按服务器的钟算「还剩多久」（P.until）
+            loaded_at=int(self._t0),  # 这个插件实例什么时候加载的（排查「改了配置有没有重载插件」用：重载了就变）
             tz_off=tz_off,
             cards=self._cards(),
-            troubles=checkup.troubles(),
             audit=self._audit_rows(),
             conf_where=CONF_WHERE,
             full_sec=FULL_SEC,
             confirm_sec=CONFIRM_SEC,
+            # v0.5.0（统一做法十一）：「这一阵」（现在临时生效的、选群下拉）、面板改过又被配置弹窗盖回去的、跟默认不一样的设置
+            holds=self._holds_view(now),
+            seen=self._seen_view(full),
+            conf_overridden=self._confedit().overridden(now),
+            changed=self._changed_rows(),
+            wheres={"court": self._wh("plugin:court.enabled"), "block": self._wh("plugin:block.enabled"),
+                    "fixup": self._wh("plugin:fixup.enabled"), "reload": self._wh("card:reload")},  # 面板上「X 关着」后面跟一句去哪打开；重载在哪
         )
+        return out
+
+    # 面板折叠块「跟默认不一样的设置」看哪几项（只列改过的；删好友 / 清数据改成「真做」的也在里面）
+    CHANGED_KEYS = (
+        "court.enabled", "block.enabled", "block.model_file", "block.admin_file", "block.group", "block.private", "block.skip_groups",
+        "block.retrial", "block.second", "block.friend_mode", "block.wipe_mode", "block.court_daily", "block.delete_daily",
+        "block.cap_action", "block.group_role", "block.cooled_days", "block.cool_hours", "block.notify", "block.tell_user",
+        "block.group_hint", "block.hide_all", "block.whitelist", "fixup.enabled", "fixup.court_enable", "fixup.check",
+        "fixup.verify_enable", "fixup.web_check", "fixup.lessons", "fixup.group", "fixup.private", "fixup.groups",
+        "fixup.skip_groups", "guard.enabled", "appeal.enabled",
+    )
+
+    def _changed_rows(self):
+        """「跟默认不一样的设置」→ [{key, label, now, default, where, warn}]（只有开关、选项、数和名单有几个，不出号码；
+        warn = 删好友 / 清数据是「真做」这种要特别看一眼的）"""
+        sch = checkup.schema()
+        ce = self._confedit()
+        out = []
+        for k in self.CHANGED_KEYS:
+            g, _, kk = k.partition(".")
+            node = ((sch.get(g) or {}).get("items") or {}).get(kk)
+            if not isinstance(node, dict):
+                continue
+            try:
+                cur, dv = ce.get(k), node.get("default")
+            except Exception:
+                continue
+            if node.get("type") == "list":
+                n_cur = len([x for x in (cur if isinstance(cur, list) else []) if str(x).strip()])
+                if n_cur == len(dv or []):
+                    continue
+                now_t, def_t = f"填了 {n_cur} 个", "空"
+            else:
+                if cur == dv or (isinstance(dv, bool) and truthy(cur, dv) == dv):
+                    continue
+                now_t, def_t = ce.text(k, cur), ce.text(k, dv)
+            out.append({"key": k, "label": ce.label(k), "now": now_t, "default": def_t, "where": self._wh(f"plugin:{k}"),
+                        "warn": kk in ("friend_mode", "wipe_mode") and str(cur) == "auto"})
         return out
 
     @staticmethod
@@ -5850,8 +6185,9 @@ class FatfishCourt(Star):
         }
 
     def spend_page(self):
-        """面板「花费」页（统一做法四.5；数据是批 3 的账本）：每个用途一行 —— 用哪个模型、今天 次数 / 上限、今天 token（输入 / 命中缓存 / 输出）、
-        估算花费、7 天 / 30 天、失败 / 熔断、到上限以后怎样、上限去哪改；上面一句今天额外花了多少。只有数，没有原话、没有号码"""
+        """面板「花了多少（细账）」（统一做法四.5；v0.5.0 起面板外壳只画四列：读 brief / rows / money / notes，十.2）。
+        老字段照旧：每个用途一行 —— 用哪个模型、今天 次数 / 上限、今天 token（输入 / 命中缓存 / 输出）、估算花费、7 天 / 30 天、
+        失败 / 连续失败先停、到上限以后怎样、上限去哪改；上面一句今天额外花了多少。只有数，没有原话、没有号码"""
         lim = dict(self._spend_limits())
         lim[USE_WEB] = self._c("web_daily_max", 30)
         fx = str(self.fc.get("judge_provider_id") or "").strip()
@@ -5890,27 +6226,65 @@ class FatfishCourt(Star):
                                                      row["note"]) if x)
         tot = v["today"]
         has_price = any(float(x or 0) for x in prices.values())
+        usd = float(tot.get("usd") or 0)
+        money = fk.money_cny(usd) if has_price and usd > 0 else ""  # v0.5.0（十.2）：钱写「约 ¥x」（价格配置是美元，按 fishkit.USD_CNY 折）
         v["line"] = (
-            f"今天额外花了约 ${float(tot.get('usd') or 0):.4f}（只算本插件自己调的模型，不含正常回话）"
+            f"今天额外花了约 {fk.money_cny(usd)}（只算本插件自己调的模型，不含正常回话）"
             if has_price
-            else "没填价格：只显示 token（价格在 本插件配置 → 总开关 → 高级项）"
+            else "没填价格：只显示 token（价格三项不在配置页显示了，改过的照样生效）"
         )
-        v["note"] = (f"只算法庭自己调的模型，不含正常回话；拿不到 token 数的模型只记次数；失败的不扣次数，"
-                     f"连着失败 {FAIL_MAX} 次熔断 {COOL_SEC // 60} 分钟")
-        v["price_where"] = checkup.where_plugin("court.price_miss", name=str(_schema_item("court", "price_miss").get("description") or ""))
+        v["note"] = ""  # 面板外壳在表上面自己写「只算本插件自己调的模型……」；别的说明放 notes（表下面的小字）
+        v["price_where"] = ("价格三项（court.price_miss / price_hit / price_out）不在配置页显示了，改过的照样生效，要改只能手改 "
+                            "data/config/astrbot_plugin_fatfish_court_config.json；默认按 DeepSeek 的价格")
         v["default_none"] = "这一路默认不额外调模型" if not any(on.get(u) for u in (USE_JUDGE, USE_CHECK, USE_REWRITE, USE_WEB)) else ""
+        # ── 面板外壳（十.2）要的：状态块第二行最后那一项 brief、四列细账 rows、合计 money、表下面的小字 notes ──
+        now = time.time()
+        calls = cap = 0
+        rows = []
+        for r in v["uses"]:
+            u, td = r["use"], r.get("today") or {}
+            lim_ = r.get("limit")
+            if u in (USE_JUDGE, USE_CHECK, USE_REWRITE, USE_TRY, USE_DRY) and (r["on"] and u not in (USE_TRY, USE_DRY)
+                                                                               or td.get("calls") or td.get("fail")):
+                calls += int(td.get("calls") or 0)  # 额外调模型几次：跟面板「今天」的卡片一样（上网查不是模型）
+                cap += int(lim_ or 0)
+            tok = int(td.get("in") or 0) + int(td.get("hit") or 0) + int(td.get("out") or 0)
+            if not r["tokens"]:
+                tok_text = "—（按次收费）"
+            elif tok:
+                tok_text = fk.fmt_count(tok)
+            else:
+                tok_text = "—（只记次数）" if td.get("calls") else "0"
+            brk = float(r.get("breaker_until") or 0)
+            rows.append({
+                "use": u + ("" if r["on"] else "（关着）"),
+                "model": r["model_text"] + ("（往往最贵）" if r.get("chat_model") and r["tokens"] else ""),
+                "today_text": f"{fk.fmt_count(td.get('calls') or 0)} / "
+                              + ("不限" if lim_ is None else (fk.fmt_count(lim_) if int(lim_ or 0) > 0 else "0（不调）")),
+                "paused": clock.fmt("%H:%M", brk) if brk > now else "",
+                "tokens_text": tok_text,
+                "d7_text": f"{fk.fmt_count((r.get('d7') or {}).get('calls') or 0)} 次",
+                "after_cap": "到上限以后：" + str(r.get("after") or ""),
+            })
+        v["rows"] = rows
+        v["brief"] = {"calls": calls, "cap": cap, "money": money, "off": not any(on.get(u) for u in (USE_JUDGE, USE_CHECK, USE_REWRITE))}
+        v["money"] = f"约 {money}" if money else ""
+        v["notes"] = [f"失败的不扣次数；同一个用途连着失败 {FAIL_MAX} 次先停 {COOL_SEC // 60} 分钟，到点自动恢复。",
+                      "拿不到 token 数的模型只记次数；上网查按次收费、没有 token。试判、试审是管理员手动发的，单独记账。",
+                      v["price_where"] if has_price else v["line"]]
         return v
 
     # ───────── v0.4.0 批 9：面板的四个接口 ─────────
     async def web_state(self):
-        """面板轮询的 state（四.2）：默认打码；?full=1 → 原来那份原号结构（页面「显示完整号码」/ e2e；open=1 = 页面刚打开开关的那一下）"""
+        """面板轮询的 state（四.2）：默认打码；?full=1 → 原来那份原号结构（页面「显示完整号码」/ e2e；open=1 / fresh=1 = 页面刚打开开关的那一下：
+        v0.5.0 起共用的面板外壳 fishkit_panel.js 发的是 fresh=1）"""
         full = opening = False
         who = "WebUI"
         try:
             from astrbot.api.web import request
 
             full = truthy(request.query.get("full"), False)
-            opening = truthy(request.query.get("open"), False)
+            opening = truthy(request.query.get("open"), False) or truthy(request.query.get("fresh"), False)
             who = self._panel_who(request)
         except Exception:
             pass
@@ -5923,24 +6297,31 @@ class FatfishCourt(Star):
             return {"status": "error", "message": "读不出插件状态（日志里有一行）"}
 
     async def web_doctor(self):
-        """面板「体检」页（三.2 的结构，跟 /法庭 体检、开机日志同一份）：60 秒缓存；?force=1（「重新检查」）→ 10 秒以内的结果照用，再早的重查。
-        只读：不调模型、不连外网、不改设置"""
+        """面板状态块和「体检明细」（十.2；三.2 的结构，跟 /法庭 体检、开机日志同一份）+ headline（一句话状态，fishkit.check_headline）+
+        peers（认得 / 装了的同类插件）；要处理 / 建议的项带 faq（README「常见问题」里对应那一条）。
+        60 秒缓存；?refresh=1（面板外壳的「重新检查」；老写法 force=1 也认）→ 10 秒以内的结果照用，再早的重查。只读：不调模型、不连外网、不改设置"""
         force = False
         try:
             from astrbot.api.web import request
 
-            force = truthy(request.query.get("force"), False)
+            force = truthy(request.query.get("refresh"), False) or truthy(request.query.get("force"), False)
         except Exception:
             pass
         try:
             rep = await self.checkup_report(max_age=checkup.CMD_AGE if force else checkup.CACHE_SEC)
-            return {"status": "ok", "data": rep}
+            return {"status": "ok", "data": self.doctor_view(rep)}
         except Exception as e:  # 日志不写「出错」（e2e 拿它认兜住的异常）：体检没跑完不是插件坏了
             logger.info(f"{BTAG} 面板体检这次没跑完：{type(e).__name__}")
             return {"status": "error", "message": "体检这次没跑完（日志里有一行），过一会儿再点「重新检查」"}
 
+    def doctor_view(self, rep):
+        """doctor 接口出去的那份（十一.2）：缓存着的体检结果 + 每一项的「去改」（fk.check_attach：白名单里的项面板就地画控件，
+        别的给复制直达地址 + 点法；go 里有现在的值，每次现算、不进缓存）+ 有选模型的控件时带 models"""
+        return fk.check_attach(rep, schema=checkup.schema(), plugin=PLUGIN_NAME, name=DISPLAY, astrbot=self._astrbot_ver() or None,
+                               conf=self._confedit(), models=self._models())
+
     async def web_spend(self):
-        """面板「花费」页（四.5）"""
+        """面板状态块第二行最后那一项（brief）和「花了多少（细账）」折叠块（十.2；四.5 的老字段照旧在）"""
         try:
             return {"status": "ok", "data": self.spend_page()}
         except Exception as e:
@@ -6225,6 +6606,8 @@ class FatfishCourt(Star):
         """新面板的写操作 {op, …}：op 白名单；改教训、清掉冷却过、放开纠错状态立即生效；删教训 / 删某人数据 / 撤销：
         第一次只回预览（会动哪些、多少条）+ 60 秒确认码，带确认码再调一次才执行（统一做法一.4）"""
         op = str(body.get("op") or "")
+        if op in CTL_OPS:  # v0.5.0（十一.3、十一.4）：面板改配置、「这一阵」
+            return self._ctl_op(body, full, who)
         if op not in WEB_OPS + LESSON_OPS:
             return {"status": "error", "message": f"不认识的操作：{fk.clip(op, 20)}"}
         if op in LESSON_OPS:

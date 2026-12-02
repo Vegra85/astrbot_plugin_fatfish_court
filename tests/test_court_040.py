@@ -619,8 +619,8 @@ async def main_tests():
     check(r2.get("status") == "ok" and "清掉了" in r2["data"]["msg"] and D not in st9.d["cooled"] and r3.get("status") == "error",
           "面板 m=clear_cooled：只冷却过的 → 清掉；没填号 → 报错", (r2.get("status"), r3))
     html = (d / "views" / "panel" / "index.html").read_text(encoding="utf-8")
-    check('"clear_cooled", "清掉"' in html and 'm: "clear_cooled"' in html and "不解除永久不理" in html and "清掉" in html,
-          "面板「冷却过」那栏的「清掉」发 m=clear_cooled，确认框写明不解除永久不理")
+    check('P.btn("清掉", { op: "clear_cooled"' in html and "不解除永久不理" in html and "清掉" in html,
+          "面板「冷却过」那栏的「清掉」发 op=clear_cooled（先问一句，确认框写明不解除永久不理）")
 
     # ── ⑦ QQ 群身份 ──
     print("\n[⑦ QQ 群主 / 群管理员：默认只走一审、不会被删除；skip 不立案；名片叫「群主」的普通群友照常]")

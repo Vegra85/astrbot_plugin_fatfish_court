@@ -224,7 +224,7 @@ check(o["off"][0] == "没配" and "没开网页搜索" in o["off"][2], "没配�
 check(o["boom"][0] == "出错" and "502" in o["boom"][2], "出错：写明原因（不抛出去）", o["boom"])
 check(o["err_str"][0] == "没配", "搜索工具回「没配 key」：也当没配", o["err_str"])
 check(
-    ws.web_status({}) == (False, "AstrBot 没开网页搜索（配置 → AI → 网页搜索）")
+    ws.web_status({}) == (False, "AstrBot 没开网页搜索（「启用网页搜索」关着）")
     and ws.web_status({"web_search": True, "websearch_provider": "bocha", "websearch_bocha_key": []})[0] is False
     and ws.web_status({"web_search": True, "websearch_provider": "bocha", "websearch_bocha_key": ["k"]}) == (True, "bocha")
     and ws.web_status({"web_search": True, "websearch_provider": "anysearch"}) == (True, "anysearch")

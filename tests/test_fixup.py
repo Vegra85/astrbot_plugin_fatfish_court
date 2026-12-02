@@ -957,9 +957,10 @@ check(
 lic = (d / "LICENSE").read_text(encoding="utf-8")
 check(lic.startswith("MIT License"), "许可证 MIT")
 html = (d / "views" / "panel" / "index.html").read_text(encoding="utf-8")
+html += (d / "views" / "panel" / "fishkit_panel.js").read_text(encoding="utf-8")  # v0.5.0：共用的面板外壳（apiGet / apiPost 在它里面）
 check(
-    all(x in html for x in ("教训", "最近的核对", "删数据", "apiPost", "apiGet")),
-    "面板：教训、最近的核对、删数据，用 AstrBot 插件页面的接口",
+    all(x in html for x in ("教训", "最近的核对", "忘记某个人", "apiPost", "apiGet")),
+    "面板：教训、最近的核对、忘记某个人（删数据），用 AstrBot 插件页面的接口",
 )
 src = "\n".join(
     (d / x).read_text(encoding="utf-8")

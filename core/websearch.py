@@ -76,7 +76,7 @@ def web_status(ps, need_switch=True):
     prov = str(ps.get("websearch_provider") or "tavily")
     if need_switch:
         if not ps.get("web_search"):
-            return False, "AstrBot 没开网页搜索（配置 → AI → 网页搜索）"
+            return False, "AstrBot 没开网页搜索（「启用网页搜索」关着）"
         if prov not in WEB_TOOLS:
             return False, f"不认识 AstrBot 选的搜索服务商「{prov[:20]}」"
         kn = WEB_KEYS.get(prov)
@@ -88,7 +88,7 @@ def web_status(ps, need_switch=True):
         return True, cands[0]
     if prov not in WEB_TOOLS:
         return False, f"不认识 AstrBot 选的搜索服务商「{prov[:20]}」，别家也没填 key"
-    return False, f"AstrBot 的网页搜索（{prov}）没填 key（配置 → AI → 网页搜索里填；总开关不用开）"
+    return False, f"AstrBot 的网页搜索（{prov}）没填 key（本插件不看网页搜索总开关，选了服务商、填了 key 就能用）"
 
 
 # ───────── 搜索词：只用规则 ─────────

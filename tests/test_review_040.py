@@ -393,7 +393,7 @@ async def t_privacy():
     bad = [(x, leaks(x)) for x in lines if leaks(x)]
     check(lines and not bad, f"这几种日志（验证程序原话 / 核对结果 / 没人可通知 / 不受理）{len(lines)} 行里没有测试名字、号码", bad[:3])
     check(any("被判没过" in x for x in lines) and any("结果：错了" in x for x in lines)
-          and any("没有能私聊的管理员" in x and "【法庭·申诉】" in x and "人#" in x and "去面板" in x for x in lines)
+          and any("没有能私聊的管理员" in x and "【法庭·申诉】" in x and "人#" in x and "法庭面板" in x and "「通知谁」" in x for x in lines)
           and any("不受理" in x and "@" not in x.split("不受理", 1)[1] for x in lines),
           "日志照样写了发生了什么（没人可通知那一行只写是哪一条、关于谁（打码）、去哪看；不受理的预览去掉了 @ 段）", lines[-4:])
     pvx = s._pv(f"真的假的 @{NB}({B}) {NA}你说呢", ats=[(B, NB)])
@@ -523,8 +523,8 @@ async def t_spend():
     j = s._ck_judges()
     inp = {"switch": {"court": True, "fixup": True, "court_enable": True, "check": True}, "judge": j, "models": {"ready": True}}
     it = cu.r_check(inp)
-    check(it and it["status"] == "warn" and "上限按 50 次算" in it["now"] and "恢复成 200 次" in it["now"],
-          "体检「核对模型在用对话模型」写明：上限按 50 次算，选个便宜的模型就恢复成 200", it)
+    check(it and it["status"] == "info" and "上限按 50 次算" in it["now"] and "恢复成 200 次" in it["now"],
+          "体检「核对模型在用对话模型」（提示：没另选模型）写明：上限按 50 次算，选个便宜的模型就恢复成 200", it)
     row = next((r for r in s.spend_page()["uses"] if r["use"] == MAIN.USE_CHECK), {})
     check(row.get("limit") == 50 and "上限按 50 次算" in (row.get("note") or ""), "花费页那一行：上限 50、写明在用对话模型", row)
     row2 = next((r for r in s2.spend_page()["uses"] if r["use"] == MAIN.USE_CHECK), {})
@@ -540,12 +540,13 @@ def t_text():
     check("只走一审、不会被删除（模型立案时）" in line and "管理员用「/法庭 立案」不看群身份" in line, "卷宗 / 试审的群身份那一行：写明管理员立案不看", line)
     sc = json.loads((d / "_conf_schema.json").read_text(encoding="utf-8"))
     wh = sc["fixup"]["items"]["web_check"]["hint"]
-    ch = sc["court"]["hint"]
+    ch = sc["block"]["items"]["enabled"]["hint"]  # v0.5.0（十一.7）：「第一次用」挂在默认露出的第一项「开启拉黑庭」上
     jh = sc["fixup"]["items"]["judge_daily_max"]["hint"]
-    check("不用开「网页搜索」总开关" in wh and "开了对话模型自己也能搜" not in wh and len(wh) <= 120,
-          "「核对时上网查」的提示：选服务商、填 key 就行，不用开总开关（跟体检的说法一样）", wh)
-    check("管理员 ID" in ch and ch.startswith("第一次用") and len(ch) <= 120, "「第一次用」提到 AstrBot 的管理员 ID（管理指令、私聊体检靠它）", ch)
-    check("按 50 算" in jh and len(jh) <= 120, "「每天最多核对几次」的提示写明退到对话模型时按 50 算", jh)
+    check("本插件不看那边的总开关" in wh and "开了对话模型自己也能搜" not in wh and len(wh) <= 80,
+          "「核对时上网查」的提示：用 AstrBot 网页搜索里选的服务商和 key，本插件不看总开关（跟体检的说法一样；80 字以内）", wh)
+    check("管理员 ID" in ch and "第一次用" in ch and len(ch) <= 80, "「第一次用」提到 AstrBot 的管理员 ID（管理指令、私聊体检靠它）", ch)
+    check("没另选模型（用对话模型）时最多 50 次" in jh and len(jh) <= 80,
+          "「每天最多核对几次」的提示写明藏着的规则：没另选模型时最多 50 次（十一.7）", jh)
     check(cu.deny_private_text("10005").startswith("私聊里只认 AstrBot 管理员") and "（10005）" in cu.deny_private_text("10005")
           and "（" not in cu.deny_private_text("webchat").split("QQ 号", 1)[1][:2], "私聊被拒的那一句：带他自己的号（不是数字的号不写）")
 

@@ -215,7 +215,7 @@ PS_KEY = {"web_search": False, "websearch_provider": "tavily", "websearch_tavily
 
 # ═══════════════ 0 core 这一层 ═══════════════
 print("[0 core 这一层：web_status 的 need_switch、花费账本的「上网查」、流式的标记]")
-check(ws.web_status({}) == (False, "AstrBot 没开网页搜索（配置 → AI → 网页搜索）")
+check(ws.web_status({}) == (False, "AstrBot 没开网页搜索（「启用网页搜索」关着）")
       and ws.web_status({"web_search": True, "websearch_provider": "bocha", "websearch_bocha_key": ["k"]}) == (True, "bocha")
       and ws.web_status(dict(PS_KEY))[0] is False,
       "web_status 默认（need_switch=True）照旧：没开总开关就不能用（test_web 的老规矩）")

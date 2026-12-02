@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """
-让路表（统一做法一.6；court-C8）：装了这些插件时，法庭哪部分让路、为什么、去对方哪项关。纯数据 + 几个小函数，不依赖 AstrBot。
-体检（core/checkup.py 的 r_yields：每认出一行就是一项）、文档阶段 README「跟别的插件一起装」、单测用同一份。
+同类插件表（统一做法一.6；court-C8；v0.5.0 起给人看的字不再叫「让路」）：装了这些插件时，法庭停用哪一块、交给谁、为什么、去对方哪项关。纯数据 + 几个小函数，不依赖 AstrBot。
+体检（core/checkup.py 的 r_yields：每认出一行就是一项，只列装了的；peers_of 数「认得几个、装了几个」）、
+docs/详细说明.md「和别的插件一起装」、单测用同一份。
 
 规矩：只认「装了并启用」的插件（main.py 从 context.get_all_stars() 里挑 activated 的交进来；拿不到就按 get_registered_star 查自家的几个）；
-让路 = 我们重叠的那部分不做，账照记；绝不去关、去改别的插件和 AstrBot 的设置，只告诉用户去哪儿改。
+停用这一块 = 我们重叠的那部分不做，账照记；绝不去关、去改别的插件和 AstrBot 的设置，只告诉用户去哪儿改。
 兄弟插件之间只用公开方法（duck typing），对方没装 / 改了接口：我们这边退回旧做法，不报错。
 
 court-C8：有几种插件会让模型「不经过法庭直接拉黑」—— 它拉黑的人不进法庭的名单，从轻、通知、申诉都管不到。
@@ -17,24 +18,31 @@ court-C8：有几种插件会让模型「不经过法庭直接拉黑」—— �
   kind   family = 鱼力max 自家的（含原来的「大肥鱼 · 纠错」）；plugin = 别人家的、要配合的；block = 会让模型直接拉黑的（court-C8）
   keys   插件关键字（插件名 / 目录名 / 显示名里有这几个就算装了；比的时候忽略大小写、下划线、横线、空格）
   tools  这个插件给模型的工具里，会直接拉黑人的那几个（工具表里开着就算「在用」）
-  level  体检里标什么：ok（让路是设计好的）/ warn（要你去处理）
+  level  体检里标什么（十.1）：ok（两边各管各的）/ info（已经自动停用了重叠的那块，知道一下就行）/ warn（要你去处理）
   what   法庭这边怎么做
   why    为什么
   fix    去对方哪项关 / 改（不用改的写「不用改」）
+  item   （block 这一种）对方配置里那一项的名字：体检的「去改」写 peer:<它的插件目录名>/项名（认得出目录名时给直达地址，直接弹出它的配置）
+AstrBot 自带的那几行（ASTRBOT，只给 docs 那张表看）的「去哪改」写成 refs：[(ref, 怎么改)]，markdown() 用 fishkit 的位置表现拼（两版都写）。
 """
 
 import re
 
+try:  # 插件里：core 是插件包的子包；单测把 core 当顶层包导入，相对导入走不通 → 直接导入
+    from .. import fishkit as fk
+except ImportError:
+    import fishkit as fk
+
 FIELDS = ("id", "name", "kind", "keys", "tools", "level", "what", "why", "fix")
 KINDS = ("family", "plugin", "block")
-LEVELS = ("ok", "warn")
+LEVELS = ("ok", "info", "warn")
 _HAN = chr(0x4E00) + "-" + chr(0x9FFF)  # 汉字区间（用 chr 拼，源码里不放生僻字符）
 
 YIELDS = (
     {
         "id": "old_fixup", "name": "大肥鱼 · 纠错（原来的纠错插件）", "kind": "family",
-        "keys": ("astrbot_plugin_fatfish_fixup",), "tools": (), "level": "warn",
-        "what": "纠错庭让路：有人说它错了不立案、不核对、不记教训、不给模型状态（拉黑庭、冒充核对照常）",
+        "keys": ("astrbot_plugin_fatfish_fixup",), "tools": (), "level": "info",
+        "what": "纠错庭停用、交给它：有人说它错了不立案、不核对、不记教训、不给模型状态（拉黑庭、冒充核对照常）",
         "why": "纠错已经并进法庭了：两个都开着，同一句会核对两次、记两份教训",
         "fix": "停用或卸载原来的「大肥鱼 · 纠错」，再重载法庭（原来的教训不会自动搬过来）",
     },
@@ -73,7 +81,7 @@ YIELDS = (
         "keys": ("astrbot_enhance_mode",), "tools": ("enhance_ban_user",), "level": "warn",
         "what": "法庭不碰它：它拉黑的人不进法庭的名单",
         "why": "它的「封禁控制」（默认开）给模型一个 enhance_ban_user 工具：模型调一下就拉黑，单次最长 30 天，没有核对、通知和申诉",
-        "fix": "增强模式的配置里关掉「封禁控制」（ban_control_enable）；法庭这边不用改",
+        "fix": "增强模式的配置里关掉「封禁控制」（ban_control_enable）；法庭这边不用改", "item": "封禁控制",
     },
     {
         "id": "polite_silence", "name": "礼貌性沉默 polite_silence", "kind": "block",
@@ -81,6 +89,7 @@ YIELDS = (
         "what": "法庭不碰它：它拉黑的人不进法庭的名单",
         "why": "它按概率往系统提示里加一段话，模型在回复里写一个 ignore 标签就把人拉黑（名单只在内存里）",
         "fix": "停用它，或者把它的「触发审查概率 (%)」（trigger_percent）和私聊那一项都调成 0；法庭这边不用改",
+        "item": "触发审查概率 (%)",
     },
     {
         "id": "tattle", "name": "LLM 告状机 tattle", "kind": "block",
@@ -88,6 +97,7 @@ YIELDS = (
         "what": "法庭不碰它：它封的人不进法庭的名单",
         "why": "模型调它的 complain_to_receivers 时标了「是他的错」就记一次违规，满次数自动封 12 小时",
         "fix": "它的「窗口内违规次数上限 y」（ban_max_violations）填 0 = 关掉自动封禁（告状照常）；法庭这边不用改",
+        "item": "窗口内违规次数上限 y",
     },
 )
 
@@ -104,19 +114,20 @@ ASTRBOT = (
         "id": "astr_websearch", "name": "AstrBot「网页搜索」", "kind": "astrbot",
         "what": "「核对时上网查」直接调 AstrBot 内置的搜索工具：服务商、key、计费都跟着 AstrBot",
         "why": "打开「网页搜索」总开关以后，对话模型自己也会去搜，多花一份钱",
-        "fix": "只在 AstrBot 配置 → AI → 网页搜索 里选「网页搜索提供商」、填 key；总开关不用开",
+        "refs": (("astrbot:provider_settings.websearch_provider",
+                  "选一家、填 key（要先打开「启用网页搜索」才看得到；填好可以再关掉，本插件不看它）"),),
     },
     {
         "id": "astr_admins", "name": "AstrBot「管理员 ID」", "kind": "astrbot",
         "what": "管理指令、私聊里的「/法庭 体检」、通知管理员（「通知谁」没填时）都只认这里的 QQ 号",
         "why": "AstrBot 默认是 astrbot，不是 QQ 号：/法庭、/纠错 在 QQ 里谁都用不了，案子、申诉也没人收",
-        "fix": "AstrBot 配置 → 访问控制 → 管理员 →「管理员 ID」加上你的 QQ 号（给机器人发 /sid 能看到自己的号）",
+        "refs": (("astrbot:admins_id", "加上你的 QQ 号（给机器人发 /sid 能看到自己的号）"),),
     },
     {
         "id": "astr_tools", "name": "AstrBot「函数工具」和「模型能力」", "kind": "astrbot",
         "what": "立案靠模型调 fatfish_court_file：在函数工具里被停用、或者对话模型的「模型能力」没勾「工具使用」，模型就拿不到它",
-        "why": "拿不到立案工具 = 一个案子都立不了（体检标红）",
-        "fix": "AstrBot WebUI → 插件 →「管理行为」→ 函数工具里打开 fatfish_court_file；模型提供商 → 那个模型 →「模型能力」勾上「工具使用」",
+        "why": "拿不到立案工具 = 一个案子都立不了（体检里算「要处理」，标红）",
+        "refs": (("astrbot:tools", "搜 fatfish_court_file，打开它那一行的开关"), ("astrbot:provider.modalities", "勾上「工具使用」")),
     },
     {
         "id": "astr_icl", "name": "AstrBot 自己记的群聊上下文", "kind": "astrbot",
@@ -128,7 +139,7 @@ ASTRBOT = (
         "id": "astr_session", "name": "AstrBot 按会话关掉本插件", "kind": "astrbot",
         "what": "那个会话里法庭不管：不立案、不核对、不给模型状态（已经在名单上的人照旧挡）；4.29.4 上也照样停",
         "why": "是你在 AstrBot 里关的",
-        "fix": "要它管就改回来（AstrBot WebUI → 自定义规则 / 会话管理）",
+        "refs": (("astrbot:session", "要它管就改回来"),),
     },
 )
 
@@ -163,7 +174,7 @@ def installed_names(stars, exclude=()) -> list:
 
 
 def rows(kind=None) -> list:
-    """让路表（kind 给了就只要这一种）→ 每行一份 dict（拷贝，改了不影响表）"""
+    """同类插件表（kind 给了就只要这一种）→ 每行一份 dict（拷贝，改了不影响表）"""
     return [dict(r) for r in YIELDS if kind is None or r.get("kind") == kind]
 
 
@@ -182,21 +193,24 @@ def exact_names() -> list:
 
 
 def match(names, tools=(), kinds=KINDS) -> list:
-    """装了并启用的插件名（插件名 / 目录名 / 显示名都可以）+ 模型手里开着的工具名 → 让路表里对得上的那几行
+    """装了并启用的插件名（插件名 / 目录名 / 显示名都可以）+ 模型手里开着的工具名 → 同类插件表里对得上的那几行
     （每行只报一次，按表的顺序；每行多一个 hit_tools = 这一行的工具里正开着的那几个、installed = 插件名对上了没有）。
     插件名没对上、但它的工具开着（比如插件改了名）也算这一行"""
-    have = [norm(n) for n in (names or ()) if norm(n)]
+    have = [(norm(n), str(n)) for n in (names or ()) if norm(n)]
     on = {str(t) for t in tools or () if t}
     out = []
     for r in YIELDS:
         if r.get("kind") not in kinds:
             continue
         keys = [norm(k) for k in r.get("keys") or () if len(norm(k)) >= 3]
-        inst = any(k in h for k in keys for h in have)
+        names_hit = [raw for h, raw in have if any(k in h for k in keys)]
+        inst = bool(names_hit)
         hit = [t for t in r.get("tools") or () if t in on]
         if inst or hit:
             x = dict(r)
             x["installed"], x["hit_tools"] = inst, hit
+            # 对上的那个名字里，像插件目录名的（astrbot_plugin_ 开头）优先：体检拿它拼直达地址（open_config）
+            x["hit_name"] = next((n for n in names_hit if n.startswith("astrbot_plugin_")), names_hit[0] if names_hit else "")
             out.append(x)
     return out
 
@@ -211,14 +225,32 @@ def stray_tools(tools, matched=()) -> list:
 
 
 def markdown() -> str:
-    """README「和别的插件一起装」那张表（README 里原样放着这张：跟体检的「让路」那几项同一份，tests/test_docs.py 对一字不差）。
+    """docs/详细说明.md「和别的插件一起装」那张表（原样放着这张：跟体检的「同类插件」那几项同一份，tests/test_docs.py 对一字不差）。
     一行一个，按表的顺序：鱼力max 自家的 → 别人家要配合的 → 会让模型直接拉黑的 → AstrBot 自带的设置"""
     lines = ["| 插件 / AstrBot 功能 | 一起装会怎样（法庭这边怎么做） | 为什么 | 去哪改 |", "|---|---|---|---|"]
     for r in YIELDS + ASTRBOT:
-        cells = [str(r.get(k) or "").replace("|", "\\|").replace("\n", " ") for k in ("name", "what", "why", "fix")]
-        lines.append("| " + " | ".join(cells) + " |")
+        cells = [str(r.get(k) or "") for k in ("name", "what", "why")] + [fix_of(r)]
+        lines.append("| " + " | ".join(c.replace("|", "\\|").replace("\n", " ") for c in cells) + " |")
     return "\n".join(lines)
 
 
+def fix_of(r) -> str:
+    """一行的「去哪改」：有 refs（AstrBot 自带的那几行）→ fishkit 位置表现拼（README / docs 不知道是哪版：两版不一样的两版都写）；
+    没有 → fix 原样"""
+    refs = (r or {}).get("refs")
+    if not refs:
+        return str((r or {}).get("fix") or "")
+    out = []
+    for ref, how in refs:
+        w = fk.where_text(ref, plugin="astrbot_plugin_fatfish_court", name="鱼力max · 法庭") if ref else ""
+        out.append(fk.check_fix_text({"where": w, "fix": how}))
+    return "；".join(out)
+
+
 __all__ = ["YIELDS", "ASTRBOT", "BLOCK_TOOLS", "BYPASS", "FIELDS", "KINDS", "LEVELS", "norm", "installed_names", "rows", "get",
-           "exact_names", "match", "stray_tools", "markdown"]
+           "exact_names", "match", "stray_tools", "markdown", "fix_of"]
+
+
+for _r in ASTRBOT:  # 老字段 fix 照旧有（给人看的那一句；refs 拼出来的）
+    if _r.get("refs") and not _r.get("fix"):
+        _r["fix"] = fix_of(_r)

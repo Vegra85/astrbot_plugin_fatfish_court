@@ -79,6 +79,17 @@ from .block_log import where_map
 from .block_store import EV_MAX, day_of, md
 from .spend import USE_DRY
 
+PANEL_AT = fk.panel_where("鱼力max · 法庭", plugin="astrbot_plugin_fatfish_court")["text"]  # 「WebUI 左侧「扩展功能」→「法庭面板」」（十一.6：面板在哪只用这一种写法）
+
+
+def _where(ref):
+    """配置项在哪（私聊给管理员的通知里用：fishkit 1.3.0 的位置表，跟体检同一种写法；读不到配置表就只写键名）"""
+    try:
+        from .checkup import where_of
+        return where_of(ref)
+    except Exception:  # noqa: BLE001
+        return str(ref or "")
+
 FLOW_DEFAULTS = {
     "enabled": True,
     "retrial": True,  # 冷却中收证据、再审
@@ -466,8 +477,8 @@ class BlockCourt:
             if self._cap_told[day] == 1 and self.on("notify"):
                 self._spawn(
                     self.io.notify(
-                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap_n} 次，配置「每天最多开庭几次」）："
-                        f"今天之后再立案不开庭、也不冷却（照常回他；明天恢复；配置「每天开庭到上限以后」）。"
+                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap_n} 次，{_where('plugin:block.court_daily')}）："
+                        f"今天之后再立案不开庭、也不冷却（照常回他；明天恢复；{_where('plugin:block.cap_action')}）。"
                         f"这次是{self._who(name, uid)}：{why} → 没立案"
                     )
                 )
@@ -500,7 +511,7 @@ class BlockCourt:
             if self._cap_told[day] == 1 and self.on("notify"):
                 self._spawn(
                     self.io.notify(
-                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap_n} 次，配置「每天最多开庭几次」）："
+                        f"【法庭·拉黑庭】今天开庭的次数到上限了（每天最多 {cap_n} 次，{_where('plugin:block.court_daily')}）："
                         f"今天之后再立案只冷却、不开庭（明天恢复）。这次是{self._who(name, uid)}：{why} → 冷却到 {md(until)}"
                     )
                 )
@@ -1233,7 +1244,8 @@ class BlockCourt:
             f"引用 {' '.join('#' + str(n) for n in v.get('cites') or []) or '无'} → 代码核实 {cp.get('n', 0)} 句{extra}"
         )
 
-    UNDO = "要撤：/法庭 撤销 {uid}（或者面板「拉黑庭」）。撤销 = 解除冷却 / 永久不理、清掉「冷却过」，之前的线索、案子不再算；删掉的好友要他重新加；清掉的数据回不来"
+    UNDO = ("要撤：/法庭 撤销 {uid}（或者 " + PANEL_AT + "里点「撤销」）。撤销 = 解除冷却 / 永久不理、清掉「冷却过」，之前的线索、案子不再算；"
+            "删掉的好友要他重新加；清掉的数据回不来")
 
     async def _tell(self, cid, conv, uid, name, why, t0, until, out, by):
         """结案以后（锁外）：给模型留一行（他下次找机器人时看到；只写事实）+ 私聊告诉管理员"""
@@ -2139,7 +2151,7 @@ class BlockCourt:
                             [
                                 f"【法庭·申诉】{self._who(name, uid)}（{src}）：「{text or '（没写理由）'}」",
                                 f"他现在：{line}",
-                                f"要撤：/法庭 撤销 {uid}（或者面板「拉黑庭」）。法庭不审申诉；他收不到机器人的回话"
+                                f"要撤：/法庭 撤销 {uid}（或者 {PANEL_AT}里点「撤销」）。法庭不审申诉；他收不到机器人的回话"
                                 + (
                                     "（只收到一条「已转给管理员」的系统消息）"
                                     if self.on("appeal_tip")

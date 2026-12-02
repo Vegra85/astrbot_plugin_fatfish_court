@@ -2,15 +2,18 @@
 # -*- coding: utf-8 -*-
 """v0.4.0 批 8（体检：court-01 / court-C8，统一做法三）的单测（不用装 AstrBot、不连外网，几秒钟）：
 python tests/test_checkup.py [插件目录 默认上一层]
-测：① 规则（core/checkup.py，纯函数）：每条规则触发 / 不触发各一例；status 只有 error / warn / ok / skip；单条规则抛异常 → skip、不影响别的
+测：① 规则（core/checkup.py，纯函数）：每条规则触发 / 不触发各一例；status 只有 error / warn / info / ok / skip（v0.5.0 起照统一做法十.1
+      分四级：要处理 / 建议 / 提示 / 正常，另有查不了）；单条规则抛异常 → skip、不影响别的
    ② 立案工具 / 对话模型：modalities 空 = 全支持、含 tool_use 不报、只有 text → 错误；工具表拿不到 → skip「这一项查不了」；
       active=False → 错误；没注册 → skip；某个会话单独用的模型没勾 → 错误（只给那个群看）
-   ③ 法官 / 核对模型：填了但找不到 → 错误；留空 → 警告「在用对话模型」（写明决策模型为什么用不上）；开机时模型还没加载 → skip
+   ③ 法官 / 核对模型：填了但找不到 → 要处理；留空 → 提示「在用对话模型」（写明决策模型为什么用不上）；开机时模型还没加载 → skip
    ④ 通知 / AstrBot 管理员 / 真删好友真清数据 / 上网查 / 流式 / 会话开关 / 花费 / 存档 / 时区 / 数字项越界 / 能力
-   ⑤ 让路（core/yields.py）：原来的纠错插件 → 警告（纠错庭让路）；增强模式（enhance_ban_user）/ 礼貌性沉默 / 告状机（complain_to_receivers）
-      → 警告；只认装了并启用的；只提醒、不碰它们
-   ⑥ 引用：每个 plugin: 引用在配置表里真有、中文名一字不差；高级项写了「先打开…」；「哪里不对」表 TROUBLES 同样
-   ⑦ 显示：群里最多 6 条、错误在前；输出里没有 5 位以上的数字、没有 emoji；问题行不带「出错」；/法庭 第一行；30 秒只回一次
+   ⑤ 同类插件（core/yields.py）：原来的纠错插件 → 提示（纠错庭自动停用、交给它）；增强模式（enhance_ban_user）/ 礼貌性沉默 /
+      告状机（complain_to_receivers）→ 建议；只列装了并启用的（「认得几个、装了几个」在 report 的 peers）；只提醒、不碰它们
+   ⑥ 引用：每个 plugin: 引用在配置表里真有、中文名一字不差；高级项写了「先打开这一组的「显示高级项」」、整组收着的写「还要调别的」选哪块；
+      常见问题表 TROUBLES 同样；要处理 / 建议的项带 faq（q 在 README 第一屏那几行里）
+   ⑦ 显示（fishkit 1.2.0 的 check_*）：群里最多 6 条、要处理在前；提示、正常只数个数；输出里没有 5 位以上的数字、没有 emoji；
+      问题行不带「出错」；/法庭 第一行「体检：正常 / 有 N 件事要处理」；开机日志提示不写；30 秒只回一次
    ⑧ 外壳（main.py，假的 astrbot 包）：/法庭 体检 的权限（AstrBot 管理员哪里都能用；群主 / 群管理员在本群能用，只给全局和本群的项；
       名片叫「群主」的普通群友被拒；同一个群 30 秒只回一次、不回的那次 stop_event）；开机日志只有问题行 + 一行汇总、同一行不写两遍；
       收集输入只读（不调模型、不发消息、不写文件、不改配置和别的插件）；STATS 的 tool_given / tool_called；60 秒缓存；/法庭 第一行
@@ -55,7 +58,8 @@ NOW = time.time()
 SCHEMA = json.loads((d / "_conf_schema.json").read_text(encoding="utf-8"))
 # 插件版本号从 metadata.yaml 读（统一做法六.5：单测里不写死版本号；写法 vX.Y.Z，这里取不带 v 的那段）
 PVER = (re.search(r"(?m)^version:\s*[\"']?v(\d+\.\d+\.\d+)", (d / "metadata.yaml").read_text(encoding="utf-8")) or [None, "?"])[1]
-ITEMS = {f"{g}.{k}": v for g, sec in SCHEMA.items() for k, v in sec["items"].items()}
+ITEMS = {f"{g}.{k}": v for g, sec in SCHEMA.items() if sec.get("type") == "object" for k, v in sec["items"].items()}
+GROUPS_IN = {g for g, sec in SCHEMA.items() if sec.get("type") == "object"}
 EMOJI = re.compile("[" + chr(0x2600) + "-" + chr(0x27BF) + chr(0x1F000) + "-" + chr(0x1FAFF) + "]")
 
 
@@ -135,17 +139,20 @@ def keep(items):
 
 
 # ═══════════════ ① 基线：全都正常 ═══════════════
-print("[① 基线：全都正常 → 没有错误、警告；status 只有四种]")
+print("[① 基线：全都正常 → 没有要处理、建议；status 只有五种]")
 b0 = keep(run(base()))
-check(b0 and not [x for x in b0 if x["status"] in ("error", "warn")], "全都正常的输入：一项错误、警告都没有",
+check(b0 and not [x for x in b0 if x["status"] in ("error", "warn", "info")], "全都正常的输入：一项要处理、建议、提示都没有",
       [(x["id"], x["status"], x["title"]) for x in b0 if x["status"] in ("error", "warn")])
-check({x["status"] for x in b0} <= set(cu.STATUSES) and set(cu.STATUSES) == {"error", "warn", "ok", "skip"}, "status 只有 error / warn / ok / skip")
+check({x["status"] for x in b0} <= set(cu.STATUSES) and cu.STATUSES == ("error", "warn", "info", "ok", "skip")
+      and cu.STATUSES == cu.fk.CHECK_LEVELS and cu.LABEL == cu.fk.CHECK_NAMES,
+      "status 只有 error / warn / info / ok / skip（跟 fishkit.CHECK_LEVELS 一样：要处理 / 建议 / 提示 / 正常 / 查不了）")
 need = {"core.version", "qq.platform", "qq.connected", "core.enabled", "core.courts", "tool.active", "tool.model", "model.judge",
         "model.check", "notify.to", "astr.admins", "block.irreversible", "fixup.web", "astr.streaming", "cost.today", "store.block",
         "store.files", "tz.clock", "conf.clamp", "caps.temp_part", "caps.web_api", "caps.steering", "caps.errors", "caps.hooks",
-        "caps.busy", "yield.none", "today.counts"}
-check(need <= {x["id"] for x in b0}, "统一做法三.4 / 三.6 的每一项都查了（版本、平台、开关、能力、立案工具、模型、通知、花费、存档、时区、让路、今天）",
-      sorted(need - {x["id"] for x in b0}))
+        "caps.busy", "today.counts"}
+check(need <= {x["id"] for x in b0} and not [x for x in b0 if x["id"].startswith("yield.")],
+      "统一做法三.4 / 三.6 的每一项都查了（版本、平台、开关、能力、立案工具、模型、通知、花费、存档、时区、今天）；"
+      "同类插件一个都没装 → 不写那一行（十.1：只列装了的）", sorted(need - {x["id"] for x in b0}))
 check(all(set(x) == {"id", "group", "status", "title", "now", "why", "fix", "where", "ref", "scope"} for x in b0),
       "每一项的结构照三.2（id / group / status / title / now / why / fix / where / ref / scope）")
 check(st(b0, "caps.busy") == "skip" and "不自己发起一轮" in one(b0, "caps.busy")["now"], "本插件不自己发起一轮 →「正在回」那项写 skip")
@@ -160,8 +167,11 @@ r2 = cu.run_all(base(), rules)
 check(st(r2, "x.boom") == "skip" and "这一项查不了" in one(r2, "x.boom")["now"] and len(r2) == len(b0) + 1,
       "单条规则抛异常 → 这一项 skip「这一项查不了」，别的项照常", one(r2, "x.boom"))
 rp = cu.report(base(), rules)
-check(rp["items"][-1]["status"] == "ok" and rp["summary"]["skip"] >= 2 and rp["plugin"] == "astrbot_plugin_fatfish_court"
-      and rp["version"] == f"v{PVER}" and isinstance(rp["at"], int), "report：三.2 的外壳（plugin / version / at / summary / items）")
+rk = [cu.STATUSES.index(x["status"]) for x in rp["items"]]
+check(rk == sorted(rk) and rp["items"][-1]["status"] == "skip" and rp["summary"]["skip"] >= 2 and rp["plugin"] == "astrbot_plugin_fatfish_court"
+      and rp["version"] == f"v{PVER}" and isinstance(rp["at"], int) and set(rp["summary"]) == set(cu.STATUSES)
+      and rp["headline"] == "正常" and rp["peers"]["installed"] == [] and len(rp["peers"]["known"]) == len(yl.YIELDS),
+      "report：三.2 的外壳（plugin / version / at / summary 五级 / items 按 要处理 → 建议 → 提示 → 正常 → 查不了 排）+ headline + peers")
 check(cu.run_all("不是 dict") is not None and cu.report(None)["items"], "输入不是 dict：照样跑（缺的块 → 那几项查不了 / 不报）")
 odd = keep(cu.run_all({}))
 check(odd and {x["status"] for x in odd} == {"skip"},
@@ -173,10 +183,10 @@ print("\n[② 版本 / QQ 平台 / 开关]")
 r = keep(run(base(astrbot="4.30.0-beta.2")))
 check(st(r, "core.version") == "ok" and "测过" in one(r, "core.version")["now"], "AstrBot 4.30.0-beta.2 → 测过的（写法换成 4.30.0b2 比）")
 r = keep(run(base(astrbot="4.31.0")))
-check(st(r, "core.version") == "warn" and "没测过" in one(r, "core.version")["title"], "没测过的 AstrBot 版本 → 警告")
+check(st(r, "core.version") == "info" and "没测过" in one(r, "core.version")["title"], "没测过的 AstrBot 版本 → 提示（不是用户配错了）")
 check(st(keep(run(base(astrbot=""))), "core.version") == "skip", "拿不到 AstrBot 的版本 → skip")
 r = keep(run(base(qq={"loaded": [], "any": True, "booting": False})))
-check(st(r, "qq.platform") == "error" and one(r, "qq.platform")["ref"] == "astrbot:platform" and not by(r, "qq.connected"),
+check(st(r, "qq.platform") == "error" and one(r, "qq.platform")["ref"] == "astrbot:platforms" and not by(r, "qq.connected"),
       "没有 aiocqhttp 平台 → 错误（连没连上那一项不再重复报）", one(r, "qq.platform"))
 r = keep(run(base(qq={"loaded": [], "any": False, "booting": True})))
 check(st(r, "qq.platform") == "skip", "开机时插件比平台先加载 → skip（不当成错误）")
@@ -206,8 +216,9 @@ check(st(b0, "core.courts") == "ok" and "纠错庭：开" in one(b0, "core.court
 print("\n[③ 立案工具 / 对话模型能不能用工具]")
 r = keep(run(base(tool={"state": "inactive"})))
 x = one(r, "tool.active")
-check(x and x["status"] == "error" and "停用" in x["title"] and "fatfish_court_file" in x["where"] and "管理行为" in x["where"],
-      "立案工具在 func_list 里 active=False → 错误（写了去 AstrBot 的哪里打开）", x)
+check(x and x["status"] == "error" and "停用" in x["title"] and "fatfish_court_file" in x["fix"] and "管理行为" in x["where"]
+      and "「函数工具」" in x["where"] and x["ref"] == "astrbot:tools",
+      "立案工具在 func_list 里 active=False → 错误（写了去 AstrBot 的哪里打开：插件 → 管理行为 →「函数工具」，搜工具名）", x)
 r = keep(run(base(tool={"state": "missing"})))
 check(st(r, "tool.active") == "skip" and "没找到" in one(r, "tool.active")["now"], "工具表里没注册 → skip")
 r = keep(run(base(tool={"state": "unknown"})))
@@ -217,8 +228,9 @@ for mods, label in (([], "空列表"), (None, "没写"), (["text", "tool_use"], 
     check(st(r, "tool.model") == "ok", f"对话模型的 modalities {label} → 不报（空 = 全都支持）", one(r, "tool.model"))
 r = keep(run(base(models={"default": {"id": "便宜模型", "mods": ["text"]}})))
 x = one(r, "tool.model")
-check(x and x["status"] == "error" and "工具使用" in x["title"] and "文本" in x["now"] and x["ref"] == "astrbot:modalities"
-      and "摘掉" in x["why"], "modalities 只有 text → 错误（AstrBot 会把工具整批摘掉）", x)
+check(x and x["status"] == "error" and "工具使用" in x["title"] and "文本" in x["now"] and x["ref"] == "astrbot:provider.modalities"
+      and "摘掉" in x["why"] and "「模型能力」" in x["where"] and "「对话模型」" in x["fix"],
+      "modalities 只有 text → 错误（AstrBot 会把工具整批摘掉；去哪勾、换模型去哪换都写了）", x)
 check(cu.lacks_tool(["text"]) and not cu.lacks_tool([]) and not cu.lacks_tool(None) and not cu.lacks_tool(["tool_use"]),
       "lacks_tool：只有非空、又不含 tool_use 的才算没勾")
 r = keep(run(base(models={"ready": False})))
@@ -247,8 +259,8 @@ check(x and x["status"] == "error" and "找不到" in x["title"] and x["ref"] ==
       "法官模型 ID 填了、provider_exists 为假 → 错误（写明每个案子都会没判成）", x)
 r = keep(run(base(judge={"block": {"id": "", "exists": None}})))
 x = one(r, "model.judge")
-check(x and x["status"] == "warn" and "在用对话模型" in x["title"] and "决策模型" in x["why"] and "JSON" in x["why"],
-      "法官留空 → 警告「在用对话模型」，写明决策模型为什么用不上", x)
+check(x and x["status"] == "info" and "在用对话模型" in x["title"] and "决策模型" in x["why"] and "JSON" in x["why"] and "faq" not in x,
+      "法官留空 → 提示「在用对话模型」（十.1：没另选模型不亮状态条），写明决策模型为什么用不上", x)
 r = keep(run(base(judge={"block": {"id": "法官模型", "exists": False}}, models={"ready": False})))
 check(st(r, "model.judge") == "skip", "开机时模型还没加载：填了的法官先不报找不到（skip）")
 r = keep(run(base(judge={"block": {"id": "法官模型", "exists": None}})))
@@ -258,28 +270,56 @@ x = one(r, "model.check")
 check(x and x["status"] == "error" and x["ref"] == "plugin:fixup.judge_provider_id" and "不核对" in x["why"], "核对模型填了却找不到 → 错误", x)
 r = keep(run(base(judge={"fixup": {"id": "", "exists": None}})))
 x = one(r, "model.check")
-check(x and x["status"] == "warn" and "在用对话模型" in x["title"] and "决策模型" in x["why"], "核对模型留空 → 警告「在用对话模型」", x)
+check(x and x["status"] == "info" and "在用对话模型" in x["title"] and "决策模型" in x["why"], "核对模型留空 → 提示「在用对话模型」", x)
 r = keep(run(base(switch={"check": False})))
 check(not by(r, "model.check"), "「立案后让判断模型核对」关着：核对模型不查")
 r = keep(run(base(switch={"fixup_dup": True})))
-check(not by(r, "model.check") and not by(r, "fixup.web"), "原来的纠错插件开着（纠错庭让路）：纠错庭那几项不查")
+check(not by(r, "model.check") and not by(r, "fixup.web"), "原来的纠错插件开着（纠错庭停用、交给它）：纠错庭那几项不查")
 
 # ═══════════════ ⑤ 通知 / 管理员 / 不可逆 / 上网查 / 流式 ═══════════════
 print("\n[⑤ 通知 / AstrBot 管理员 / 真删好友真清数据 / 上网查 / 流式]")
-r = keep(run(base(notify={"to": 0, "admins": 0, "admins_astrbot": True})))
-x, y = one(r, "notify.to"), one(r, "astr.admins")
-check(x and x["status"] == "warn" and "只在面板和 /法庭 案子、/法庭 申诉 里看得到" in x["why"] and "不带内容" in x["why"]
-      and x["ref"] == "plugin:block.notify_to",
-      "notify_to 和 admins_id 都没有数字 QQ → 警告（案子、申诉没人收到，只在面板和指令里看得到；11-27 复查：日志里不再有原文）", x)
-check(y and y["status"] == "warn" and "astrbot" in y["now"] and y["ref"] == "astrbot:admins_id" and "/法庭" in y["why"],
-      "AstrBot 的管理员 ID 只有默认的 astrbot → 警告（管理员指令在 QQ 里谁都用不了）", y)
-r = keep(run(base(notify={"to": 0, "admins": 2})))
-check(st(r, "notify.to") == "ok" and "AstrBot 的管理员" in one(r, "notify.to")["now"], "「通知谁」没填、管理员里有 QQ 号 → 正常（发给管理员）")
-r = keep(run(base(notify={"to": 1, "admins": 0, "to_bad": 2})))
-check(st(r, "notify.to") == "ok" and "不是 QQ 号" in one(r, "notify.to")["now"] and st(r, "astr.admins") == "warn",
-      "「通知谁」有 QQ 号：通知正常（不是号的另外写一句）；管理员 ID 没号照样单独标黄")
-r = keep(run(base(switch={"notify": False}, notify={"to": 0, "admins": 0})))
-check(st(r, "notify.to") == "ok" and "关着" in one(r, "notify.to")["now"], "「每个案子私聊告诉管理员」关着：不算问题（写明在哪看）")
+FRESH_N = {"to": 0, "admins": 0, "admins_astrbot": True}  # 出厂设置：「通知谁」空、AstrBot 的管理员 ID 只有 astrbot
+r = keep(run(base(notify=FRESH_N)))
+y = one(r, "astr.admins")
+# v0.5.0（12-01 Mario 定）：两件改的是同一处（把 QQ 号加进管理员 ID，通知没填「通知谁」时就发给管理员）→ 平时并成一条提示
+check(not by(r, "notify.to") and y and y["status"] == "info" and "astrbot" in y["now"] and "「通知谁」也没填 QQ 号" in y["now"]
+      and y["ref"] == "astrbot:admins_id" and "/法庭" in y["why"] and "没人收到私聊通知" in y["why"]
+      and "只在面板和 /法庭 案子、/法庭 申诉 里看得到" in y["why"] and "不带内容" in y["why"] and "管理指令和通知就都好了" in y["fix"]
+      and cu.faq_for(y) is None,
+      "出厂设置（「通知谁」空、管理员 ID 只有 astrbot）→ 一条提示「AstrBot 的管理员 ID 里没有 QQ 号」，写清通知也发不出去（不再单列「通知发不出去」）",
+      [(x["id"], x["status"], x["now"]) for x in r if x["id"] in ("notify.to", "astr.admins")])
+r = keep(run(base(notify=dict(FRESH_N, to_bad=2))))
+check(not by(r, "notify.to") and "「通知谁」里的 2 个都不是 QQ 号" in one(r, "astr.admins")["now"], "「通知谁」填的都不是 QQ 号：并成的那一条照实写")
+r = keep(run(base(notify=FRESH_N, unreached={"notify": 3, "deny": 0})))
+x = one(r, "notify.to")
+check(x and x["status"] == "warn" and x["now"].startswith("有 3 条通知（案子、申诉这些）没人收到") and not by(r, "astr.admins")
+      and x["ref"] == "astrbot:admins_id" and "/法庭、/纠错" in x["why"] and "填「通知谁」（插件卡片上的齿轮 →「拉黑庭」→「通知谁」）" in x["fix"]
+      and (cu.faq_for(x) or {}).get("q") == "案子、申诉没人收到私聊通知",
+      "有通知没人收到（unreached.notify > 0）→ 那一条变成建议「通知发不出去」（带「没人收到私聊通知」那条常见问题；管理员那件一起写）", x)
+rep_n = cu.report(base(notify=FRESH_N, unreached={"notify": 3}))
+check(rep_n["headline"].endswith("通知发不出去：没有能私聊的 QQ 号 → 把你的 QQ 号加进 AstrBot 的管理员 ID"),
+      "一句话状态：「→」后面写改哪（short）", rep_n["headline"])
+r = keep(run(base(notify=FRESH_N, unreached={"notify": 0, "deny": 2})))
+y = one(r, "astr.admins")
+check(y and y["status"] == "warn" and y["now"].startswith("有人私聊发「/法庭 体检」被拒了 2 次；管理员 ID 里只有 astrbot") and not by(r, "notify.to")
+      and (cu.faq_for(y) or {}).get("q") == "发 /法庭、/纠错 没反应，或者说权限不够",
+      "有人私聊发「/法庭 体检」被拒（unreached.deny > 0）→ 建议（带「权限不够」那条常见问题）", y)
+r = keep(run(base(notify=FRESH_N, unreached={"notify": 1, "deny": 4})))
+check(st(r, "notify.to") == "warn" and "被拒了 4 次" in one(r, "notify.to")["now"] and not by(r, "astr.admins"),
+      "两件都出了事：还是一条（通知那条，带上被拒几次）")
+r = keep(run(base(notify={"to": 0, "admins": 2}, unreached={"notify": 5, "deny": 4})))
+check(st(r, "notify.to") == "ok" and "AstrBot 的管理员" in one(r, "notify.to")["now"] and st(r, "astr.admins") == "ok",
+      "「通知谁」没填、管理员里有 QQ 号 → 正常（发给管理员）；以前记的数不算（填好了）")
+r = keep(run(base(notify={"to": 1, "admins": 0, "to_bad": 2}, unreached={"notify": 5})))
+y = one(r, "astr.admins")
+check(st(r, "notify.to") == "ok" and "不是 QQ 号" in one(r, "notify.to")["now"] and y["status"] == "info" and "通知谁" not in y["now"]
+      and "没人收到" not in y["why"],
+      "「通知谁」有 QQ 号：通知正常（不是号的另外写一句）；管理员 ID 没号照样单独提示一句（只说管理指令，通知的数不算）", y)
+r = keep(run(base(switch={"notify": False}, notify={"to": 0, "admins": 0}, unreached={"notify": 2})))
+check(st(r, "notify.to") == "ok" and "关着" in one(r, "notify.to")["now"] and st(r, "astr.admins") == "info"
+      and "没人收到" not in one(r, "astr.admins")["why"], "「每个案子私聊告诉管理员」关着：不算问题（写明在哪看）；管理员那条只说管理指令")
+r = keep(run({k: v for k, v in base().items() if k != "notify"}))
+check(st(r, "notify.to") == "skip" and st(r, "astr.admins") == "skip", "收不到通知 / 管理员那一块 → 两项都写「查不了」")
 r = keep(run(base(modes={"friend": "auto", "wipe": "shadow"})))
 x = one(r, "block.friend_mode")
 check(x and x["status"] == "warn" and "不可逆" in x["why"] and x["ref"] == "plugin:block.friend_mode" and not by(r, "block.wipe_mode"),
@@ -298,8 +338,8 @@ check(st(r, "fixup.web") == "ok" and "4.30" in one(r, "fixup.web")["now"] and "2
 check(st(b0, "fixup.web") == "ok" and "get_builtin_tool" in one(b0, "fixup.web")["now"], "上网查关着：正常（照样写这一版取搜索工具走哪一路）")
 r = keep(run(base(stream={"on": True, "raw": True})))
 x = one(r, "astr.streaming")
-check(x and x["status"] == "ok" and "照顾到" in x["why"] and x["ref"] == "astrbot:provider_settings.streaming_response",
-      "流式输出开着 → 提示（批 4 已经照顾到：带说明的正常，不算问题）", x)
+check(x and x["status"] == "info" and "照顾到" in x["why"] and x["ref"] == "astrbot:provider_settings.streaming_response",
+      "流式输出开着 → 提示（批 4 已经照顾到：不亮状态条）", x)
 r = keep(run(base(stream={"on": False, "raw": True, "strategy": "turn_off"})))
 check(st(r, "astr.streaming") == "ok" and "关闭流式回复" in one(r, "astr.streaming")["now"], "开着但选了「关闭流式回复」：照普通的发")
 
@@ -309,16 +349,19 @@ ss = [{"where": "群#aaaa", "scope": "group:群#aaaa", "ok": False, "why": "这�
       {"where": "一个私聊", "scope": "global", "ok": True, "why": "", "how": "config"}]
 r = keep(run(base(sessions=ss)))
 x = one(r, "core.sessions.1")
-check(x and x["status"] == "ok" and x["scope"] == "group:群#aaaa" and "关了本插件" in x["title"] and st(r, "core.sessions") == "ok",
-      "4.30 会话覆盖关了本插件 → 提示（带说明的正常，只给那个群看）", x)
+check(x and x["status"] == "info" and x["scope"] == "group:群#aaaa" and "关了本插件" in x["title"] and st(r, "core.sessions") == "ok",
+      "4.30 会话覆盖关了本插件 → 提示（只给那个群看）", x)
 check(not by(keep(run(base(sessions=[]))), "core.sessions"), "没见过会话：会话开关不报")
 r = keep(run(base(spend={"uses": [{"use": "法官", "calls": 3, "fail": 5, "limit": 60, "brk": NOW + 300, "on": True, "need": True,
                                    "after": "开庭按没判成"}]})))
-x = one(r, "cost.judge")
-check(x and x["status"] == "warn" and "熔断" in x["now"] and "开庭按没判成" in x["why"] and x["ref"] == "plugin:block.judge_daily_max",
-      "法官熔断中 → 警告（写到几点、这段时间怎样）", x)
+x = one(cu.report(base(spend={"uses": [{"use": "法官", "calls": 3, "fail": 5, "limit": 60, "brk": NOW + 300, "on": True, "need": True,
+                                        "after": "开庭按没判成"}]}))["items"], "cost.judge")
+check(x and x["status"] == "warn" and "先停到" in x["now"] and "连续失败" in x["title"] and "熔断" not in str(x) and "开庭按没判成" in x["why"]
+      and x["ref"] == "plugin:block.judge_provider_id" and x.get("refs") == ["plugin:block.judge_daily_max"]
+      and (x.get("faq") or {}).get("q") == "案子全是「法官没判成 → 放过」",
+      "法官连续失败先停着 → 建议（写到几点、这段时间怎样；「去改」指到法官用哪个模型（不指每天上限）；下面带常见问题那一条；不用「熔断」这个词）", x)
 r = keep(run(base(spend={"uses": [{"use": "核对", "calls": 200, "fail": 0, "limit": 200, "brk": 0, "on": True, "need": True, "after": "只立案"}]})))
-check(st(r, "cost.check") == "warn" and "用完" in one(r, "cost.check")["title"], "今天核对的额度用完 → 警告")
+check(st(r, "cost.check") == "info" and "用完" in one(r, "cost.check")["title"], "今天核对的次数用完 → 提示（照设定在走、第二天自己清零）")
 r = keep(run(base(spend={"uses": [{"use": "法官", "calls": 0, "fail": 0, "limit": 0, "brk": 0, "on": True, "need": True, "after": "x"}]})))
 check(st(r, "cost.judge") == "warn" and "0 次" in one(r, "cost.judge")["title"], "法官每天最多 0 次 → 警告（开庭全按没判成）")
 r = keep(run(base(spend={"uses": [{"use": "试判", "calls": 0, "fail": 0, "limit": 0, "brk": 0, "on": True, "need": False, "after": "x"}]})))
@@ -336,21 +379,26 @@ r = keep(run(base(store={"files": [{"name": "state.json", "readonly": False, "he
 check(st(r, "store.files") == "warn" and "备份" in one(r, "store.files")["now"], "state.json 用了备份 → 警告")
 r = keep(run(base(store={"broken_files": 2})))
 check(st(r, "store.files") == "ok" and ".broken" in one(r, "store.files")["now"], "以前读坏的存档留着：正常（写一句有几份）")
-r = keep(run(base(tz={"label": "北京时间", "doctor": "时区「Asia/Beijing」认不出（多半是写错或没装 tzdata）：本插件按北京时间算"})))
-check(st(r, "tz.clock") == "warn" and one(r, "tz.clock")["ref"] == "astrbot:timezone", "时区认不出（fk.Clock.doctor 有话）→ 警告")
+r = keep(run(base(tz={"label": "北京时间", "name": "Asia/Beijing", "doctor": "时区「Asia/Beijing」认不出（多半是写错或没装 tzdata）：本插件按北京时间算"})))
+check(st(r, "tz.clock") == "warn" and one(r, "tz.clock")["ref"] == "astrbot:timezone", "时区认不出（fk.Clock.doctor 有话）→ 建议")
+r = keep(run(base(tz={"label": "北京时间", "name": "Asia/Shanghai", "doctor": "时区「Asia/Shanghai」认不出（多半是写错或没装 tzdata）：本插件按北京时间算"})))
+check(st(r, "tz.clock") == "info" and "北京时间" in one(r, "tz.clock")["title"] and "tzdata" in one(r, "tz.clock")["fix"],
+      "时区就是 Asia/Shanghai、只是机器上没装时区数据 → 提示（按北京时间算，结果一样）", one(r, "tz.clock"))
 check(st(b0, "tz.clock") == "ok" and "北京时间" in one(b0, "tz.clock")["now"], "时区正常：写按哪个时区算")
 r = keep(run(base(clamped=[{"key": "block.cool_hours", "name": "拉黑庭 · 冷却几小时", "desc": "冷却几小时", "value": int(BIG),
                             "used": 8760.0, "lo": 0.0, "hi": 8760.0}])))
 x = one(r, "conf.clamp")
 check(x and x["status"] == "warn" and "冷却几小时" in x["now"] and not LONG.search(texts([x])) and x["ref"] == "plugin:block.cool_hours"
-      and "「冷却几小时」（block.cool_hours；先打开「显示这一组的高级项」）" in x["where"],
-      "数字项越界 → 警告（填的大数写成「万」，没有 5 位以上的数；去哪改写一字不差的中文名、先打开高级项）", x)
+      and x["where"] == "插件卡片上的齿轮 →「拉黑庭」→「冷却几小时」（先打开这一组的「显示高级项」）",
+      "数字项越界 → 警告（填的大数写成「万」，没有 5 位以上的数；去哪改 = fishkit 的写法：中文名一字不差、先打开高级项）", x)
+r = keep(run(base(clamped=[{"key": "court.price_miss", "name": "价格", "desc": "价格", "value": -1, "used": 0.0, "lo": 0.0, "hi": 1000.0}])))
+check(st(r, "conf.clamp") == "ok", "价格这种不在配置页显示的项越界：照样按边上的数算，体检不叫人去改（配置页上没有，十一.1）", one(r, "conf.clamp"))
 r = keep(run(base(caps={"temp_part": False})))
-check(st(r, "caps.temp_part") == "error", "找不到 TextPart → 错误（给模型的状态都加不进请求）")
+check(st(r, "caps.temp_part") == "info", "找不到 TextPart → 提示（十.1：AstrBot 太老缺接口，不是用户配错了）")
 r = keep(run(base(caps={"web_api": False})))
-check(st(r, "caps.web_api") == "warn", "没有 astrbot.api.web → 警告（面板打不开）")
+check(st(r, "caps.web_api") == "info", "没有 astrbot.api.web → 提示（AstrBot 太老：面板打不开）")
 r = keep(run(base(panel=False)))
-check(st(r, "caps.web_api") == "warn" and "没注册上" in one(r, "caps.web_api")["title"], "有 astrbot.api.web 但面板没注册上 → 警告")
+check(st(r, "caps.web_api") == "warn" and "没注册上" in one(r, "caps.web_api")["title"], "有 astrbot.api.web 但面板没注册上 → 建议")
 r = keep(run(base(caps={"steering": "any_sender", "run_end_reason": True, "agent": True})))
 check("4.30" in one(r, "caps.steering")["now"] and "4.30" in one(r, "caps.errors")["now"] and "4.30" in one(r, "caps.hooks")["now"],
       "4.30：追加输入 / 报错识别 / 会话开关各写这一版走的哪一路")
@@ -363,10 +411,15 @@ check(x and x["status"] == "ok" and "给了 12 轮" in x["now"] and "调了 2 �
       "今天：立案工具给了几轮、模型调了几次、法官没判成几个、调用失败几次", x)
 
 # ═══════════════ ⑦ 让路（core/yields.py）═══════════════
-print("\n[⑦ 让路：原来的纠错插件、兄弟插件、会让模型直接拉黑的插件（court-C8）]")
+print("\n[⑦ 同类插件：原来的纠错插件、兄弟插件、会让模型直接拉黑的插件（court-C8）]")
 r = keep(run(base(stars={"names": ["astrbot_plugin_fatfish_fixup"]})))
 x = one(r, "yield.old_fixup")
-check(x and x["status"] == "warn" and "让路" in x["now"] and "停用" in x["fix"], "原来的纠错插件也开着 → 警告（纠错庭让路）", x)
+check(x and x["status"] == "info" and "纠错庭停用" in x["now"] and "停用" in x["fix"] and "让路" not in str(x),
+      "原来的纠错插件也开着 → 提示（十.1：纠错庭已经自动停用、交给它；不用「让路」这个词）", x)
+pe = cu.report(base(stars={"names": ["astrbot_plugin_fatfish_fixup", "astrbot_plugin_tattle"]}))["peers"]
+check(pe["installed"] == ["大肥鱼 · 纠错（原来的纠错插件）", "LLM 告状机 tattle"] and len(pe["known"]) == len(yl.YIELDS)
+      and "peers" not in cu.report(base(stars=None)),
+      "report 的 peers：认得几个（同类插件表里的全部）、装了哪几个（面板体检明细最后一行）；拿不到插件列表 → 不给", pe)
 for name, tool, rid in (("astrbot_plugin_astrbot_enhance_mode", "enhance_ban_user", "enhance_mode"),
                         ("astrbot_plugin_polite_silence", "", "polite_silence"),
                         ("astrbot_plugin_tattle", "complain_to_receivers", "tattle")):
@@ -374,21 +427,21 @@ for name, tool, rid in (("astrbot_plugin_astrbot_enhance_mode", "enhance_ban_use
     x = one(r, f"yield.{rid}")
     check(x and x["status"] == "warn" and "不经过法庭" in x["why"] and "从轻、通知、申诉都管不到" in x["why"]
           and "法庭这边不用改" in x["fix"] and (not tool or tool in x["now"]),
-          f"同装 {rid}{'（工具 ' + tool + '）' if tool else ''} → 警告「让模型不经过法庭直接拉黑」，只提醒（去它那边关）", x)
+          f"同装 {rid}{'（工具 ' + tool + '）' if tool else ''} → 建议「让模型不经过法庭直接拉黑」，只提醒（去它那边关）", x)
 r = keep(run(base(tools_on=["enhance_ban_user"])))
 check(st(r, "yield.enhance_mode") == "warn" and "名没认出来" in one(r, "yield.enhance_mode")["now"],
-      "插件名没认出来（改了名）、但它的工具 enhance_ban_user 开着 → 照样警告")
+      "插件名没认出来（改了名）、但它的工具 enhance_ban_user 开着 → 照样建议")
 r = keep(run(base(tools_on=["ban_user"])))
-check(st(r, "yield.tool.ban_user") == "warn", "模型手里有个叫 ban_user 的工具（不知道是谁给的）→ 警告")
+check(st(r, "yield.tool.ban_user") == "warn", "模型手里有个叫 ban_user 的工具（不知道是谁给的）→ 建议")
 r = keep(run(base(stars={"names": ["鱼力max · 认 AI", "astrbot_plugin_fatfish_aiguard", "astrbot_plugin_angel_heart"],
                          "peers": {"aiguard": {"ver": "v1.4.0", "api": True}}})))
 check(st(r, "yield.aiguard") == "ok" and "1.4.0" in one(r, "yield.aiguard")["now"] and st(r, "yield.angel_heart") == "ok"
       and not by(r, "yield.none"), "认 AI、天使之心装着 → 正常（写版本、让了什么）")
 r = keep(run(base(stars={"names": ["astrbot_plugin_fatfish_alive"], "peers": {"alive": {"ver": "", "api": False}}})))
 check(st(r, "yield.alive") == "ok" and "公开方法" in one(r, "yield.alive")["now"], "兄弟插件太老、没有法庭要用的公开方法：写一句（退回旧做法）")
-check(st(b0, "yield.none") == "ok", "什么都没装：正常（单独装照常用）")
+check(not by(b0, "yield.none"), "什么都没装：不写这一行（只列装了的；面板体检明细最后一行写「认得 N 个，现在装了 0 个」）")
 r = keep(run(base(tools_known=False)))
-check(st(r, "yield.none") == "ok", "拿不到工具表：只按插件名查（不报错）")
+check(st(r, "yield.tools") == "skip", "拿不到工具表：只按插件名查（写一项「查不了」，不报错）")
 stars = [types.SimpleNamespace(name="astrbot_plugin_tattle", activated=False),
          types.SimpleNamespace(name="astrbot_plugin_polite_silence", activated=True, display_name="礼貌性沉默"),
          types.SimpleNamespace(name="astrbot_plugin_fatfish_court", activated=True)]
@@ -400,40 +453,59 @@ check([x["id"] for x in m] == ["polite_silence"] and m[0]["installed"], "比关�
 check(yl.stray_tools(["enhance_ban_user", "ban_user"], yl.match([], ["enhance_ban_user"])) == ["ban_user"],
       "stray_tools：已经认到那一行的工具不再单独报")
 check(all(set(r_) >= set(yl.FIELDS) and r_["kind"] in yl.KINDS and r_["level"] in yl.LEVELS for r_ in yl.YIELDS)
-      and len({r_["id"] for r_ in yl.YIELDS}) == len(yl.YIELDS), "让路表每一行字段齐全、id 不重复")
+      and len({r_["id"] for r_ in yl.YIELDS}) == len(yl.YIELDS), "同类插件表每一行字段齐全、id 不重复")
 check({r_["id"] for r_ in yl.rows("block")} == {"enhance_mode", "polite_silence", "tattle"}
       and {"enhance_ban_user", "complain_to_receivers"} <= set(yl.BLOCK_TOOLS), "court-C8 的名单放在数据里（不加配置项）")
-check(not [k for k in ITEMS if re.search(r"ban|tattle|polite|enhance|yield", k)], "配置表里没有为让路表加的项")
+check(not [k for k in ITEMS if re.search(r"ban|tattle|polite|enhance|yield", k)], "配置表里没有为同类插件表加的项")
 src_y = (d / "core" / "yields.py").read_text(encoding="utf-8")
-check(not re.search(r"turn_off|deactivate|terminate\(|set_config|save_config|\.config\[", src_y), "让路表只读：不去关、去改别的插件")
+check(not re.search(r"turn_off|deactivate|terminate\(|set_config|save_config|\.config\[", src_y), "同类插件表只读：不去关、去改别的插件")
 
 # ═══════════════ ⑧ 引用 / 配置的中文名 / 高级项 ═══════════════
-print("\n[⑧ 引用：plugin: 在配置表里真有、中文名一字不差；高级项写了「先打开…」]")
+print("\n[⑧ 引用：plugin: 在配置表里真有、中文名一字不差；高级项写了「先打开…」 / 「还要调别的」选哪块]")
 bad_name = [(k, v, (ITEMS.get(k) or {}).get("description")) for k, v in cu.NAMES.items() if (ITEMS.get(k) or {}).get("description") != v]
 check(not bad_name, "NAMES 的每一个都跟配置表的 description 一字不差", bad_name)
 basic = {k for k, v in ITEMS.items() if "condition" not in v and "condition" not in SCHEMA[k.split(".")[0]]}
 check(set(cu.BASIC) == basic, "BASIC（新手默认看得到的）跟配置表一致：其余都是高级项", (set(cu.BASIC) ^ basic))
+SEC = SCHEMA.get("show_section") or {}
+sec_lab = dict(zip(SEC.get("options") or [], SEC.get("labels") or []))
+check(SEC.get("description") == cu.SECTION_DESC and (SEC.get("options") or [None])[0] == "none"
+      and set(cu.SECTION) == set((SEC.get("options") or [])[1:]) and all(sec_lab.get(g) == lab for g, lab in cu.SECTION.items()),
+      "SECTION（「还要调别的」下拉框选哪块）跟配置表的 options / labels 一字不差", (sec_lab, cu.SECTION))
 for k in ITEMS:
     w = cu.where_plugin(k)
     g = k.split(".")[0]
-    if g in ("guard", "appeal"):
-        ok = cu.FOLDED_TIP in w and "显示全部分组和高级项" in w
+    lab = ITEMS[k]["description"]
+    if ITEMS[k].get("invisible"):
+        ok = "不在配置页显示" in w
+    elif g in cu.SECTION:
+        ok = w == f"插件卡片上的齿轮 →「还要调别的」选「{cu.SECTION[g]}」→「{lab}」"
     elif k in basic:
-        ok = "先打开" not in w
+        ok = w == f"插件卡片上的齿轮 →「{cu.GROUP_NAME[g]}」→「{lab}」"
     else:
-        ok = f"先打开「{cu.SWITCH[g]}」" in w and (ITEMS[f"{g}.show_advanced"]["description"] == cu.SWITCH[g])
+        ok = (w == f"插件卡片上的齿轮 →「{cu.GROUP_NAME[g]}」→「{lab}」（{cu.ADV_TIP}）"
+              and ITEMS[f"{g}.show_advanced"]["description"] == cu.SWITCH[g] == "显示高级项")
     if not ok:
-        check(False, f"where_plugin({k}) 的「先打开…」不对", w)
+        check(False, f"where_plugin({k}) 的去哪改不对", w)
         break
 else:
-    check(True, "where_plugin：高级项写「先打开「显示这一组的高级项」」（总开关组写「显示全部分组和高级项」），冒充核对 / 申诉写先打开总开关那一项")
+    check(True, "where_plugin（十一.1，fishkit.plugin_where）：「插件卡片上的齿轮 →「拉黑庭」→「中文名」」；细项写「先打开这一组的「显示高级项」」；"
+                "总开关组、冒充核对、申诉写「还要调别的」选哪块；不在配置页显示的写明只能手改")
+check(cu.where_plugin("block.cool_hours") == cu.fk.where_text("plugin:block.cool_hours", schema=SCHEMA, plugin=cu.PLUGIN, name=cu.NAME)
+      and cu.where_astr("timezone", "4.29.4") == "系统设置（左侧栏最底下）→ 常规 → 基础运行 →「时区」"
+      and cu.where_astr("provider_settings.streaming_response", "4.30.0b2") == "配置文件 → AI → 通用设置 → 消息处理 →「流式输出」"
+      and cu.where_of("card:reload") == "左侧「插件」→「鱼力max · 法庭」卡片底部的刷新图标（重载插件）"
+      and cu.where_of("panel:") == "WebUI 左侧「扩展功能」→「法庭面板」" and "4.29：" in cu.where_astr("session") and "4.30：" in cu.where_astr("session"),
+      "去哪改都是 fishkit 1.3.0 的位置表出的（体检只写这一版的点法；不知道版本时两版不一样的两版都写）")
+src_ck = (d / "core" / "checkup.py").read_text(encoding="utf-8")
+check(not re.search(r"^ASTR\s*=|AstrBot 配置 →|本插件配置 →|AI → 其他配置|系统配置 →|AstrBot WebUI →", src_ck, re.M),
+      "core/checkup.py 不再自己抄一份 AstrBot 位置表、不写 WebUI 上没有的老叫法（十一.1）")
 refs = [(x["id"], x["ref"], x["where"]) for x in ALL if str(x.get("ref")).startswith("plugin:")]
 bad_ref = [(i_, r_) for i_, r_, _ in refs if r_[7:] not in ITEMS]
 check(refs and not bad_ref, f"体检里出现的每个 plugin: 引用（{len({r_ for _, r_, _ in refs})} 个）在配置表里都有", bad_ref)
 bad_where = [(i_, r_, w_) for i_, r_, w_ in refs if f"「{ITEMS[r_[7:]]['description']}」" not in w_ and r_[7:] in ITEMS]
 check(not bad_where, "引用了 plugin: 的那一项，where 里写的中文名跟配置表一字不差", bad_where[:3])
 for x in cu.TROUBLES:
-    body = x["symptom"] + x["look"] + x["fix"]
+    body = x["symptom"] + x["look"] + cu.faq_fix(x)
     probs = []
     for r_ in x["refs"]:
         if not r_.startswith("plugin:"):
@@ -445,25 +517,46 @@ for x in cu.TROUBLES:
         if f"「{ITEMS[k]['description']}」" not in body:
             probs.append(f"没写「{ITEMS[k]['description']}」")
         g = k.split(".")[0]
-        if k not in basic and g in cu.SWITCH and f"先打开「{cu.SWITCH[g]}」" not in body:
+        if k not in basic and g in cu.SWITCH and cu.ADV_TIP not in body:
             probs.append(f"{k} 是高级项，没写先打开")
+        if g in cu.SECTION and f"「还要调别的」选「{cu.SECTION[g]}」" not in body:
+            probs.append(f"{k} 收在「还要调别的」里，没写选哪块")
     if probs:
         check(False, f"「哪里不对」{x['id']}", probs)
         break
 else:
-    check(True, f"「哪里不对」表 {len(cu.TROUBLES)} 行：每个 plugin: 引用都在、中文名一字不差、高级项写了「先打开…」")
+    check(True, f"常见问题表 {len(cu.TROUBLES)} 行：每个 plugin: 引用都在、中文名一字不差、高级项写了「先打开…」 / 「还要调别的」选哪块")
 check(cu.TROUBLES[0]["symptom"].startswith("装了没反应") and cu.TROUBLES[-1]["id"] == "other" and "体检" in cu.TROUBLES[-1]["look"]
-      and len({x["id"] for x in cu.TROUBLES}) == len(cu.TROUBLES) and all(set(x) == {"id", "symptom", "look", "fix", "refs"} for x in cu.TROUBLES),
-      "「哪里不对」第一行是「装了没反应」、最后一行指向体检；字段齐全、id 不重复")
+      and len({x["id"] for x in cu.TROUBLES}) == len(cu.TROUBLES) and all(set(x) == {"id", "symptom", "look", "fix", "a", "refs"} and x["a"]
+                                                                         for x in cu.TROUBLES),
+      "常见问题第一行是「装了没反应」、最后一行指向体检；字段齐全（a = 体检里那一项下面跟的一两句）、id 不重复")
+bad_words = [(x["id"], w) for x in cu.TROUBLES for w in ("让路", "熔断", "兜底", "哪里不对") if w in x["symptom"] + x["look"] + cu.faq_fix(x) + x["a"]]
+check(not bad_words, "常见问题表里没有词表里要换掉的词（让路、熔断、兜底）、不再说「哪里不对」页", bad_words)
+mapped = {fid for _, fid in cu.FAQ_OF}
+check(mapped <= set(cu.FAQ_IDS), "体检里带的常见问题（FAQ_OF）只配 README 第一屏那几行（faq.q 在 README 里一字不差）", mapped - set(cu.FAQ_IDS))
+FQ_ALL = cu.report(base(tool={"state": "inactive"}, judge={"block": {"id": "x", "exists": False}, "fixup": {"id": "", "exists": None}},
+                         notify={"to": 0, "admins": 0}, switch={"web_check": True}, web={"ready": False},
+                         qq={"loaded": [{"pid": "q", "conn": False, "n": 0}], "booting": False}))["items"]
+fq_items = [x for x in FQ_ALL if x.get("faq")]
+check(fq_items and all(x["status"] in ("error", "warn") for x in fq_items)
+      and all(x["faq"]["q"] in [e["symptom"] for e in cu.TROUBLES if e["id"] in cu.FAQ_IDS] and x["faq"]["a"] for x in fq_items)
+      and not [x for x in FQ_ALL if x["status"] not in ("error", "warn") and x.get("faq")] and not [x for x in ALL if x.get("faq")]
+      and {x["id"] for x in fq_items} >= {"tool.active", "model.judge", "qq.connected"},
+      f"faq 只给要处理 / 建议的项带（{len(fq_items)} 项带了），q 是 README 那几行的症状、a 有字", [(x["id"], x["status"]) for x in fq_items][:5])
 fq = cu.faq_markdown()
 check(len(fq.splitlines()) == len(cu.TROUBLES) + 2 and not leaks(fq) and cu.troubles() == [dict(x) for x in cu.TROUBLES],
       "README「常见问题」用同一份（faq_markdown 一行一个症状）")
-check(cu.ref_name("plugin:block.notify_to")[0] == "通知谁" and "admins_id" in cu.ref_name("astrbot:admins_id")[1]
+check(cu.ref_name("plugin:block.notify_to")[0] == "通知谁" and cu.ref_name("astrbot:admins_id")[1] == "配置文件 → 访问控制 → 管理员 →「管理员 ID」"
       and cu.ref_name("x") == ("", ""), "ref_name：plugin: / astrbot: → 中文名和去哪改")
+check(all(isinstance(x["fix"], tuple) and x["fix"] for x in cu.TROUBLES) and "插件卡片上的齿轮 →「拉黑庭」→「通知谁」→ 只想收通知、不给管理权限：填你的 QQ 号" in fq
+      and "配置文件 → 访问控制 → 管理员 →「管理员 ID」→" in fq and "AstrBot 配置" not in fq and "本插件配置" not in fq,
+      "常见问题的「改哪项」是 (ref, 怎么改) 拼的：去哪改用 fishkit 的位置表（README 两版都写）", fq[:300])
 
 # ═══════════════ ⑨ 所有输出：status、号码、emoji、「出错」═══════════════
-print("\n[⑨ 所有输出：status 只有四种、没有 5 位以上的数字、没有 emoji、问题行不带「出错」]")
-check({x["status"] for x in ALL} == set(cu.STATUSES), "跑过的各种输入里四种 status 都出现过、没有别的", {x["status"] for x in ALL})
+print("\n[⑨ 所有输出：status 只有五种、没有 5 位以上的数字、没有 emoji、问题行不带「出错」]")
+check({x["status"] for x in ALL} == set(cu.STATUSES), "跑过的各种输入里五种 status 都出现过、没有别的", {x["status"] for x in ALL})
+check(not [x for x in ALL if re.search("让路|熔断|兜底", texts([x]))], "体检的字里没有词表里要换掉的词（十.4：让路、熔断、兜底）",
+      [x["id"] for x in ALL if re.search("让路|熔断|兜底", texts([x]))][:3])
 long_in = base(qq={"loaded": [{"pid": "qq" + BIG, "conn": False, "n": 0}], "booting": False},
                models={"default": {"id": "模型" + BIG, "mods": ["text"]},
                        "sessions": [{"where": "群#" + BIG, "scope": "group:" + BIG, "id": "另一个" + BIG, "mods": ["text"]}]},
@@ -479,48 +572,87 @@ check(not EMOJI.search(texts(ALL)), "不用 emoji（QQ 上显示不一致）", E
 check(not [x for x in ALL if "出错" in texts([x])], "没有一项带「出错」两个字（e2e 拿它认兜住的异常）", [x["id"] for x in ALL if "出错" in texts([x])][:3])
 
 # ═══════════════ ⑩ 聊天里怎么显示 / 日志 / 第一行 ═══════════════
-print("\n[⑩ 聊天文字：群里最多 6 条、错误在前；日志只有问题行 + 一行汇总；/法庭 第一行]")
+print("\n[⑩ 聊天文字（fishkit.check_chat）：群里最多 6 条、要处理在前；日志只有问题行 + 一行汇总；/法庭 第一行]")
 many = base(tool={"state": "inactive"}, models={"default": {"id": "便宜模型", "mods": ["text"]},
                                                  "sessions": [{"where": "群#aaaa", "scope": "group:群#aaaa", "id": "另一个", "mods": ["text"]}]},
-            judge={"block": {"id": "", "exists": None}, "fixup": {"id": "", "exists": None}}, notify={"to": 0, "admins": 0},
-            modes={"friend": "auto", "wipe": "auto"}, tz={"doctor": "时区认不出"}, stars={"names": ["astrbot_plugin_tattle"]},
-            store={"block": {"broken": "读坏了"}}, caps={"web_api": False})
+            judge={"block": {"id": "已经删掉的", "exists": False}, "fixup": {"id": "", "exists": None}}, notify={"to": 0, "admins": 0},
+            modes={"friend": "auto", "wipe": "auto"}, tz={"name": "Mars/Base", "doctor": "时区认不出"}, stars={"names": ["astrbot_plugin_tattle"]},
+            store={"block": {"broken": "读坏了"}, "files": [{"name": "msgs.json", "readonly": True, "health": "", "mtime": 0}]},
+            caps={"web_api": False}, panel=True, switch={"web_check": True}, web={"ready": False, "why": "没填 key"},
+            clamped=[{"key": "block.cool_hours", "name": "冷却几小时", "desc": "冷却几小时", "value": -5, "used": 0.1, "lo": 0.1, "hi": 99}])
 rep = cu.report(many)
 items = rep["items"]
 probs = cu.problems(items)
 check(len(probs) >= 10 and [x["status"] for x in items[: len(probs)]] == [x["status"] for x in probs]
-      and items[0]["status"] == "error", "report 的项按 错误 → 警告 → 查不了 → 正常 排", [x["status"] for x in items][:12])
+      and items[0]["status"] == "error", "report 的项按 要处理 → 建议 → 提示 → 正常 → 查不了 排", [x["status"] for x in items][:12])
+check(rep["headline"].startswith(f"有 {rep['summary']['error']} 件事要处理：") and " → " in rep["headline"]
+      and rep["headline"] == cu.fk.check_headline(rep["summary"], items),
+      "一句话状态（fishkit.check_headline）：「有 N 件事要处理：第一件的标题 → 怎么改」", rep["headline"])
 g = cu.chat_text(rep, "group:群#aaaa")
-heads = [ln for ln in g.splitlines() if ln.startswith("【")]
-check(len(heads) == cu.CHAT_MAX == 6 and all(h.startswith("【错误】") for h in heads[:4]) and "还有" in g,
-      "群里最多列 6 条（错误在前），多的写「还有 N 条」", heads)
-order = [h.startswith("【错误】") for h in heads]
-check(order == sorted(order, reverse=True), "错误都排在警告前面", heads)
-check(g.splitlines()[0].startswith(f"鱼力max · 法庭 v{PVER} 体检（AstrBot 4.29.4）：") and "项错误" in g.splitlines()[0]
-      and "只读" in g.splitlines()[-1] and "影响：" in g and "改：" in g, "第一行写版本和汇总，每条写影响和改哪里，最后一行写只读", g[:300])
+heads = [ln for ln in g.splitlines() if ln.startswith(("【要处理】", "【建议】"))]
+check(len(heads) == cu.CHAT_MAX == 6 and all(h.startswith("【要处理】") for h in heads[:4]) and "还有" in g and "面板「体检明细」" in g,
+      "群里要处理 / 建议最多列 6 条（要处理在前），多的写「还有 N 条，去面板「体检明细」看」", heads)
+order = [h.startswith("【要处理】") for h in heads]
+check(order == sorted(order, reverse=True), "要处理都排在建议前面", heads)
+gl = g.splitlines()
+check(gl[0].startswith(f"鱼力max · 法庭 v{PVER} 体检（AstrBot 4.29.4）：有 ") and "件事要处理" in gl[0]
+      and gl[-2] == "只读，没改任何设置；要改的请 AstrBot 管理员在 WebUI 里改。"
+      and gl[-1] == "面板：WebUI 左侧「扩展功能」→「法庭面板」（最上面点开「体检明细」）"
+      and "影响：" in g and "改：" in g and len([ln for ln in gl if ln.startswith("【提示】")]) == cu.TIPS == 2,
+      "第一行写版本和汇总，每条写影响和改哪里；再列最要紧的 2 条提示；倒数第二行写只读、要改请管理员在 WebUI 里改，最后一行写面板在哪（十一.2）", g[-400:])
+check(g == cu.fk.check_chat(dict(rep, items=cu.visible(items, "group:群#aaaa")), limit=6, name="鱼力max · 法庭", panel=True, tips=2,
+                            panel_at="WebUI 左侧「扩展功能」→「法庭面板」"),
+      "聊天里的体检就是 fishkit.check_chat 出的（9 个插件同一套写法）")
+check("面板：" not in cu.chat_text(dict(rep, panel=False), "group:群#aaaa"), "这一版没有面板（接口没注册上）：最后不写面板在哪")
 gb = cu.chat_text(rep, "group:群#bbbb")
-check("另一个" in g and "另一个" not in gb and "群#aaaa" not in gb, "只给本群的那一项：别的群看不到（scope 过滤）")
+check("群#aaaa的对话模型没勾" in g and "群#aaaa" not in gb, "只给本群的那一项：别的群看不到（scope 过滤）")
 pv = cu.chat_text(rep)
-check(len([ln for ln in pv.splitlines() if ln.startswith("【")]) == min(len(probs), cu.PRIVATE_MAX), "私聊（AstrBot 管理员看全部）最多列 12 条")
+check(len([ln for ln in pv.splitlines() if ln.startswith(("【要处理】", "【建议】"))]) == min(len(probs), cu.PRIVATE_MAX),
+      "私聊（AstrBot 管理员看全部）要处理 / 建议最多列 12 条")
+check(not [x for x in probs if x["status"] not in ("error", "warn")], "problems：只有要处理和建议")
 check(not LONG.search(g + pv) and not EMOJI.search(g + pv) and "出错" not in g + pv, "聊天文字里没有 5 位以上的数字、没有 emoji、没有「出错」")
 ok_rep = cu.report(base())
-check(cu.status_line(ok_rep) == "体检：全过（发 /法庭 体检 看）" and cu.status_line(rep).startswith("体检：")
-      and "项错误" in cu.status_line(rep) and "（发 /法庭 体检 看）" in cu.status_line(rep), "/法庭 第一行：体检：x 项错误、y 项警告（发 /法庭 体检 看）",
-      cu.status_line(rep))
+check(cu.status_line(ok_rep) == "体检：正常" and cu.status_line(rep).startswith("体检：有 ")
+      and "件事要处理" in cu.status_line(rep) and "条建议" in cu.status_line(rep) and cu.status_line(rep).endswith("（发 /法庭 体检 看）"),
+      "/法庭 第一行（fishkit.check_status_line）：「体检：正常」/「体检：有 x 件事要处理、y 条建议（发 /法庭 体检 看）」", cu.status_line(rep))
+fresh = cu.report(base(judge={"block": {"id": "", "exists": None}, "fixup": {"id": "", "exists": None}},
+                       notify={"to": 0, "admins": 0, "admins_astrbot": True}, stream={"on": True, "raw": True}))
+check(cu.status_line(fresh) == "体检：正常" and fresh["headline"] == "正常" and fresh["summary"]["info"] >= 4,
+      "全新安装的样子（法官、核对都没选模型、「通知谁」没填、管理员 ID 只有 astrbot、流式开着）：只有提示，状态是「正常」",
+      (fresh["summary"], [x["title"] for x in fresh["items"] if x["status"] in ("error", "warn")]))
+firsts = [x["id"] for x in fresh["items"] if x.get("first")]
+fg = cu.chat_text(fresh, "group:群#aaaa")
+tips = [ln for ln in fg.splitlines() if ln.startswith("【提示】")]
+check(firsts == ["model.judge", "astr.admins"] or sorted(firsts) == ["astr.admins", "model.judge"],
+      "全新安装最该做的 2 条提示标「新手先做」（first）：管理员 ID 里加上自己的 QQ 号、给法官另选模型", firsts)
+check(len(tips) == 2 and all("（新手先做）" in ln for ln in tips) and any("管理员 ID" in ln for ln in tips) and any("法官模型" in ln for ln in tips),
+      "群里的「/法庭 体检」：全新安装没有要处理 / 建议，照样列出那 2 条「新手先做」的提示（十一.2）", fg)
+check(all(x.get("ref") for x in fresh["items"] if x["status"] in ("error", "warn", "info")),
+      "体检里每一条要处理 / 建议 / 提示都有 ref（面板「去改」从它推）", [x["id"] for x in fresh["items"] if x["status"] in ("error", "warn", "info")
+                                                               and not x.get("ref")])
+allref = [x for x in ALL if x["status"] in ("error", "warn", "info") and not x.get("ref")
+          and not x["id"].startswith("cost.核对")]  # 「核对 + 长数字」这种认不出的用途名是测打码用的，不知道去哪改
+check(not allref, "跑过的各种输入里，要处理 / 建议 / 提示的每一条都带 ref", [(x["id"], x["title"]) for x in allref][:5])
+held = cu.report(base(holds={"n": 1, "text": "临时 1 条：所有群先不立案（到 16:00）"}))
+hx = one(held["items"], "holds.now")
+check(hx and hx["status"] == "info" and "先不立案" in hx["now"] and hx["ref"] == "panel:" and held["headline"] == "正常"
+      and not by(cu.report(base())["items"], "holds.now"),
+      "面板「这一阵」有临时设置 → 一条提示（不亮状态条，写着去面板撤销）；没有就不写（全新安装体检不变）", hx)
 only_g = cu.report(base(models={"sessions": [{"where": "群#aaaa", "scope": "group:群#aaaa", "id": "另一个", "mods": ["text"]}]}))
-check(cu.status_line(only_g, "group:群#aaaa") != cu.status_line(only_g, "group:群#bbbb") and "全过" in cu.status_line(only_g, "group:群#bbbb"),
+check(cu.status_line(only_g, "group:群#aaaa") != cu.status_line(only_g, "group:群#bbbb") and cu.status_line(only_g, "group:群#bbbb") == "体检：正常",
       "第一行也按谁在看算（别的群的问题不算进来）")
 lines = cu.log_lines(rep)
 check(len(lines) == len(probs) + 1 and lines[-1][0] == "info" and lines[-1][1].startswith("体检：")
       and all(t.startswith("体检【") for _, t in lines[:-1]), "日志：只有问题行（一条一行）+ 一行汇总", [t[:30] for _, t in lines])
-check(all(lv == ("warning" if "【错误】" in t else "info") for lv, t in lines[:-1]), "错误打 warning、警告打 info")
+check(all(lv == "warning" for lv, t in lines[:-1]) and not [t for _, t in lines if "【提示】" in t],
+      "问题行（要处理、建议）打 warning；提示不写进日志（fishkit.check_log）")
+check(cu.log_lines(rep, why="开机")[-1][1].startswith("体检（开机）："), "汇总那一行写是哪一次（「体检（开机）：…」）")
 check(not [t for _, t in lines if "出错" in t] and not LONG.search("".join(t for _, t in lines)), "问题行不带「出错」、没有 5 位以上的数字")
 check(len(cu.log_lines(ok_rep)) == 1, "全都正常：日志只有一行汇总")
 th = cu.Throttle(30)
 check(th.allow("g:1", 100.0) and not th.allow("g:1", 129.0) and th.allow("g:1", 130.5) and th.allow("g:2", 129.0),
       "Throttle：同一个 key 30 秒只放行一次（别的 key 不受影响）")
-check(cu.summary_text({"error": 0, "warn": 0, "ok": 9, "skip": 2}) == "全过（9 项正常、2 项查不了）"
-      and cu.summary_text({"error": 1, "warn": 2, "ok": 9, "skip": 0}) == "1 项错误、2 项警告、9 项正常", "汇总的写法")
+check(cu.summarize(items) == cu.fk.check_counts(items) and set(cu.summarize(items)) == set(cu.STATUSES), "汇总五级（fishkit.check_counts）")
 check(cu.norm_ver("4.30.0-beta.2") == "4.30.0b2" and cu.norm_ver("v4.29.4") == "4.29.4", "版本号的写法：4.30.0-beta.2 → 4.30.0b2")
 
 # ═══════════════ ⑪ 外壳（main.py，假的 astrbot 包）═══════════════
@@ -696,11 +828,41 @@ async def main_tests():
     c4, s4 = mkstar({"block": {"judge_provider_id": "不存在的模型"}, "fixup": {"judge_provider_id": ""}})
     r4 = await s4.checkup_report()
     st4 = {x["id"]: x["status"] for x in r4["items"]}
-    check(st4.get("model.judge") == "error" and st4.get("model.check") == "warn", "外壳：法官填了找不到 → 错误；核对留空 → 警告", st4)
+    check(st4.get("model.judge") == "error" and st4.get("model.check") == "info", "外壳：法官填了找不到 → 要处理；核对留空 → 提示", st4)
     c5, s5 = mkstar({"block": {"notify_to": [], "cool_hours": -5}}, ctx=CkCtx(admins=("astrbot",)))
     r5 = await s5.checkup_report()
     st5 = {x["id"]: x["status"] for x in r5["items"]}
-    check(st5.get("notify.to") == "warn" and st5.get("astr.admins") == "warn", "外壳：通知谁没填、admins_id 只有 astrbot → 两条警告", st5)
+    check("notify.to" not in st5 and st5.get("astr.admins") == "info", "外壳：通知谁没填、admins_id 只有 astrbot → 并成一条提示（出厂设置）", st5)
+    # v0.5.0：真出了事才变建议 —— 通知没人收到、私聊发「/法庭 体检」被拒，各记一笔（存 state.json）；填好以后清零
+    check(await s5._notify("【法庭·拉黑庭】测试") is False and s5.unreached == {"notify": 1, "deny": 0} and s5._ck_cache is None,
+          "外壳：没有能私聊的 QQ 号、一条通知没发出去 → 记一笔（体检缓存作废）", s5.unreached)
+    r5b = await s5.checkup_report()
+    x5 = next((x for x in r5b["items"] if x["id"] == "notify.to"), {})
+    check(x5.get("status") == "warn" and "有 1 条通知" in x5.get("now", "") and r5b["summary"]["warn"] >= 1
+          and not any(x["id"] == "astr.admins" for x in r5b["items"]), "外壳：记过一笔 → 体检那一条变成建议", x5)
+    s5._ck_gate.at.clear()
+    out_g = await fa.run(s5.court_checkup(ev("10004", gid="75044", name="群友", role="member")))
+    check(out_g == [cu.DENY_TEXT] and s5.unreached["deny"] == 0, "外壳：群里普通群友被拒 → 不记（群主、群管理员在本群能看）", s5.unreached)
+    out_p = await fa.run(s5.court_checkup(ev("10005", gid="", name="装插件的人")))
+    check(out_p == [cu.deny_private_text("10005")] and s5.unreached["deny"] == 1, "外壳：私聊被拒（不是 AstrBot 管理员）→ 记一笔", s5.unreached)
+    check(await fa.run(s5.court_checkup(ev("10005", gid="", name="装插件的人")))== [] and s5.unreached["deny"] == 1,
+          "外壳：30 秒里再发、这次不回 → 不另记")
+    s5._save(force=True)
+    saved5 = json.loads(s5.state_file.read_text(encoding="utf-8")).get(MAIN.UNREACHED_KEY)
+    check(saved5 == {"notify": 1, "deny": 1}, "外壳：这两个数写进 state.json（重启不丢）", saved5)
+    check(MAIN.FatfishCourt._unreached_of({"notify": "x", "deny": -3}) == {"notify": 0, "deny": 0}
+          and MAIN.FatfishCourt._unreached_of(None) == {"notify": 0, "deny": 0}
+          and MAIN.FatfishCourt._unreached_of({"notify": 10 ** 9}) == {"notify": MAIN.UNREACHED_MAX, "deny": 0}, "外壳：存档里的数读坏了 → 当 0；太大的截到上限")
+    c5.admins = ("astrbot", ADMIN)
+    i5 = await s5._ck_input("cmd")
+    check(i5["unreached"] == {"notify": 0, "deny": 0} and s5.unreached == {"notify": 0, "deny": 0},
+          "外壳：管理员 ID 里加上 QQ 号以后 → 两个数都清零", i5.get("unreached"))
+    s5.unreached.update(notify=2, deny=3)
+    c5.admins = ("astrbot",)
+    s5.config["block"]["notify_to"] = [ADMIN]
+    s5._refresh_cfg()
+    i5 = await s5._ck_input("cmd")
+    check(i5["unreached"] == {"notify": 0, "deny": 3}, "外壳：只填了「通知谁」→ 只清通知那个数（管理指令还是用不了）", i5.get("unreached"))
     xc = next((x for x in r5["items"] if x["id"] == "conf.clamp"), {})
     check(xc.get("status") == "warn" and xc.get("ref") == "plugin:block.cool_hours" and "「冷却几小时」" in xc.get("where", ""),
           "外壳：冷却几小时填了 -5 → 数字项越界警告（中文名从配置表读、一字不差）", xc)
@@ -716,8 +878,10 @@ async def main_tests():
     _, s6 = mkstar(ctx=c6)
     r6 = await s6.checkup_report()
     st6 = {x["id"]: x["status"] for x in r6["items"]}
-    check(st6.get("yield.enhance_mode") == "warn" and "yield.tattle" not in st6 and st6.get("yield.old_fixup") == "warn",
-          "外壳：增强模式（工具开着）→ 警告；告状机没启用（工具也停着）→ 不报；原来的纠错插件 → 警告", st6)
+    check(st6.get("yield.enhance_mode") == "warn" and "yield.tattle" not in st6 and st6.get("yield.old_fixup") == "info",
+          "外壳：增强模式（工具开着）→ 建议；告状机没启用（工具也停着）→ 不报；原来的纠错插件 → 提示（纠错庭自动停用）", st6)
+    check(r6.get("peers", {}).get("installed") == ["大肥鱼 · 纠错（原来的纠错插件）", "增强模式 astrbot_enhance_mode"],
+          "外壳：peers 只列装了并启用的（告状机没启用不算）", r6.get("peers"))
     check(all(not p.touched for p in stars) and [t.active for t in c6.tools][-2:] == [True, False],
           "只提醒、不碰：别的插件的启用状态、工具的开关一个都没动")
     # 开机时（全新启动：插件比模型、平台先加载）：那几项写「查不了」，不乱报错误
@@ -737,7 +901,7 @@ async def main_tests():
     r8 = await s8.checkup_report()
     off = [x for x in r8["items"] if x["id"].startswith("core.sessions.")]
     g2 = s8.masker.gid(G2)
-    check(off and off[0]["scope"] == f"group:{g2}" and off[0]["status"] == "ok" and "关了本插件" in off[0]["title"] and G2 not in texts(off),
+    check(off and off[0]["scope"] == f"group:{g2}" and off[0]["status"] == "info" and "关了本插件" in off[0]["title"] and G2 not in texts(off),
           "4.30 会话覆盖关了本插件 → 提示（只给那个群看、群号打码）", off)
     check(any(x["id"] == "caps.hooks" and "4.30" in x["now"] for x in r8["items"]), "4.30：会话开关那一项写 AstrBot 自己过滤钩子")
 
@@ -779,10 +943,10 @@ async def main_tests():
     # ── /法庭 体检：权限、范围、30 秒 ──
     s._ck_gate.at.clear()
     out = await fa.run(s.court_checkup(ev(ADMIN, gid=G1, name=NADM)))
-    check(out and out[0].startswith(f"鱼力max · 法庭 v{PVER} 体检") and "另一个" in out[0] and not leaks(out[0]),
+    check(out and out[0].startswith(f"鱼力max · 法庭 v{PVER} 体检") and f"{g1}的对话模型没勾" in out[0] and not leaks(out[0]),
           "AstrBot 管理员在群里发 → 回体检（含本群的那一项；没有号码、名字）", out[:1])
     out2 = await fa.run(s.court_checkup(ev(B, gid=G2, name=NB, role="owner")))
-    check(out2 and "另一个" not in out2[0] and "体检" in out2[0] and not leaks(out2[0]),
+    check(out2 and g1 not in out2[0] and "体检" in out2[0] and not leaks(out2[0]),
           "QQ 群主（sender.role=owner）在本群能用：只给全局的和本群的项（别的群那一条看不到）", out2[:1])
     out3 = await fa.run(s.court_checkup(ev(C, gid="75033", name=NC, role="admin")))
     check(out3 and "体检" in out3[0], "QQ 群管理员（sender.role=admin）在本群能用")
@@ -799,7 +963,7 @@ async def main_tests():
     out6 = await fa.run(s.court_checkup(e6))
     check(out6 == [] and e6.stopped, "同一个群 30 秒内只回一次（这次不回，stop_event：别让模型接这一句）", out6)
     out7 = await fa.run(s.court_checkup(ev(ADMIN, gid="", name=NADM)))
-    check(out7 and "另一个" in out7[0] and "群里只列" not in out7[0], "AstrBot 管理员私聊：看全部")
+    check(out7 and f"{g1}的对话模型没勾" in out7[0], "AstrBot 管理员私聊：看全部")
     e8 = ev("10004", gid="75044", name="群主", role="member")
     check(await fa.run(s.court_checkup(e8)) == [] and e8.stopped, "被拒的那一句也 30 秒只回一次（不刷屏）")
     g = [ln for ln in out[0].splitlines() if ln.startswith("【")]
@@ -814,8 +978,8 @@ async def main_tests():
     ctx9, s9 = mkstar({"block": {"judge_provider_id": "不存在的模型"}})
     o9 = await fa.run(s9.court_bare(ev(ADMIN, "法庭")))
     first = o9[0].splitlines()[0] if o9 else ""
-    check(re.match(r"^体检：\d+ 项错误(、\d+ 项警告)?（发 /法庭 体检 看）$", first) and "鱼力max · 法庭 v" in o9[0].splitlines()[1],
-          "光发 /法庭：第一行「体检：N 项错误、M 项警告（发 /法庭 体检 看）」", o9[:1])
+    check(re.match(r"^体检：有 \d+ 件事要处理(、\d+ 条建议)?（发 /法庭 体检 看）$", first) and "鱼力max · 法庭 v" in o9[0].splitlines()[1],
+          "光发 /法庭：第一行「体检：有 N 件事要处理、M 条建议（发 /法庭 体检 看）」", o9[:1])
     o10 = await fa.run(s9.court_status(ev(ADMIN, "法庭 状态")))
     check(o10 and o10[0].splitlines()[0] == first, "/法庭 状态：第一行同样（60 秒的缓存）")
     check(s9.court_status_text().splitlines()[0].startswith("鱼力max · 法庭 v"), "court_status_text() 不给 head：照旧（第一行是标题）")
@@ -831,10 +995,10 @@ async def main_tests():
             t_.cancel()
     lines = [x for x in fa.LOG.lines[n0:] if "体检" in x]
     probs_ = [x for x in lines if "体检【" in x]
-    summ = [x for x in lines if x.startswith("[法庭] 体检：")]
+    summ = [x for x in lines if x.startswith("[法庭] 体检（开机）：")]
     check(probs_ and len(summ) == 1 and all(x.startswith("[法庭] 体检【") for x in probs_)
-          and any("【错误】" in x and "工具使用" in x for x in probs_) and any("【警告】" in x and "通知" in x for x in probs_),
-          "开机日志：问题行（「[法庭] 体检【错误】…」）+ 一行汇总", [x[:50] for x in lines])
+          and any("【要处理】" in x and "工具使用" in x for x in probs_) and not [x for x in lines if "通知发不出去" in x or "【提示】" in x],
+          "开机日志：问题行（「[法庭] 体检【要处理】…」）+ 一行汇总「体检（开机）：…」；提示（通知发不出去）不写", [x[:50] for x in lines])
     check(not [x for x in fa.LOG.lines[n0:] if ("[法庭]" in x or "[纠错]" in x) and "出错" in x], "开机日志里没有带「出错」的行")
     check(not [x for x in fa.LOG.lines[n0:] if "体检" in x and ("【正常】" in x or "【查不了】" in x)], "正常 / 查不了的不进日志")
     check(not leaks("".join(lines)), "开机日志里没有号码、名字")
@@ -845,7 +1009,7 @@ async def main_tests():
     n2 = len(fa.LOG.lines)
     await s10._boot_checkup("boot")
     new = [x for x in fa.LOG.lines[n2:] if "体检" in x]
-    check(len(new) == 2 and "立案工具被停用了" in new[0] and new[1].startswith("[法庭] 体检："),
+    check(len(new) == 2 and "立案工具被停用了" in new[0] and new[1].startswith("[法庭] 体检（QQ 连上以后）："),
           "第二次有新问题：只写新的那一行 + 汇总", new)
     # 每天再体检一次（court-C8）：开着的时候才装上的、会让模型直接拉黑的插件也提醒得到；只写新的问题行
     s10._ck_boot_done = False
@@ -858,7 +1022,7 @@ async def main_tests():
     if t is not None:
         await t
     day = [x for x in fa.LOG.lines[n3:] if "体检" in x]
-    check(t is not None and len(day) == 2 and "礼貌性沉默" in day[0] and "直接拉黑" in day[0] and day[1].startswith("[法庭] 体检："),
+    check(t is not None and len(day) == 2 and "礼貌性沉默" in day[0] and "直接拉黑" in day[0] and day[1].startswith("[法庭] 体检（每天一次）："),
           "过了一天：后台再查一次，只写新冒出来的那一条（新装的直接拉黑类插件）+ 汇总", day)
     check(s10._ck_tick(now=time.time() + MAIN.CK_DAILY_SEC + 2) is None, "查过了：再过一天才查下一次")
     src_loop = ast.get_source_segment(src, fns["_save_loop"]) or ""
@@ -878,8 +1042,8 @@ print("\n[⑫ 文件]")
 for f in ("core/checkup.py", "core/yields.py"):
     src = (d / f).read_text(encoding="utf-8")
     check(not re.search(r"^\s*import logging|getLogger|^\s*import astrbot|^\s*from astrbot", src, re.M) and not re.findall(r"\d{5,}", src)
-          and not re.search(r"self\.config\b|\bSub\(|_conf_schema", src),
-          f"{f}：纯逻辑（不碰 AstrBot、不用 logging、不读插件配置）、没有 5 位以上的数")
+          and not re.search(r"self\.config\b|\bSub\(", src) and src.count("_conf_schema") <= (3 if f.endswith("checkup.py") else 0),
+          f"{f}：纯逻辑（不碰 AstrBot、不用 logging、不读插件配的值；checkup 只读配置表拿中文名、去哪改）、没有 5 位以上的数")
 me = Path(__file__).resolve()
 check(not re.findall(r"\d{6,}", me.read_text(encoding="utf-8")), "这个测试文件里没有 6 位以上的数")
 

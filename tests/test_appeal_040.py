@@ -738,8 +738,8 @@ bad = {k: BK.get(k) for k, (t, dv) in want.items()
        if not BK.get(k) or BK[k].get("type") != t or BK[k].get("default") is not dv or BK[k].get("condition") != {"show_advanced": True}}
 check(not bad, "block.notify_card（默认开）/ block.group_hint（默认关）：都挂在「显示这一组的高级项」下面", bad)
 check(bf.FLOW_DEFAULTS["notify_card"] is True and bf.FLOW_DEFAULTS["group_hint"] is False, "core 的默认值跟配置一样")
-check("默认关" in BK["group_hint"]["hint"] and "不写原因" in BK["group_hint"]["hint"] and "3 条" in BK["group_hint"]["hint"]
-      and "不进日志" in BK["notify_card"]["hint"], "提示写清：群里提示默认关、不写原因、每群每小时 3 条；卡片不进日志")
+check("（默认关）" in BK["group_hint"]["description"] and "不写原因" in BK["group_hint"]["hint"] and "3 条" in BK["group_hint"]["hint"]
+      and "不进日志" in BK["notify_card"]["hint"], "写清：群里提示默认关（十一.7：写进名字里）、不写原因、每群每小时 3 条；卡片不进日志")
 me = Path(__file__).resolve()
 txt = me.read_text(encoding="utf-8")
 check(not re.findall(r"\d{6,}", txt), "这个测试文件里没有 6 位以上的数（号码都是编的 5 位数）", re.findall(r"\d{6,}", txt)[:3])

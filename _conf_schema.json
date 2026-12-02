@@ -1,408 +1,31 @@
 {
-  "court": {
-    "description": "总开关",
-    "type": "object",
-    "hint": "第一次用：填「通知谁」（你的 QQ）、选法官模型，再发 /法庭 体检；管理指令和私聊体检只认 AstrBot 的「管理员 ID」，先把你的 QQ 加进去（发 /sid 看自己的号）",
-    "obvious_hint": true,
-    "items": {
-      "enabled": {
-        "description": "开启 鱼力max · 法庭",
-        "type": "bool",
-        "default": true,
-        "hint": "关了两个庭都不做事（教训、名单都留着；永久不理 / 冷却中的人这时也不挡了）"
-      },
-      "show_advanced": {
-        "description": "显示全部分组和高级项",
-        "type": "bool",
-        "default": false,
-        "hint": "关着只是收起来：改过的照样生效。打开后显示「冒充核对」「申诉」两组、排障项和价格；纠错庭、拉黑庭的细项在各组自己的开关里"
-      },
-      "debug_raw": {
-        "description": "排障：日志里显示原号",
-        "type": "bool",
-        "default": false,
-        "hint": "排障：日志里显示原号，30 分钟后自动当关（关着时日志里的 QQ 号写成「人#编码」、名字只留第一个字）",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "price_miss": {
-        "description": "价格：输入没命中缓存（美元 / 百万 token）",
-        "type": "float",
-        "default": 0.15,
-        "hint": "只用来在面板上把 token 折算成钱（不影响上限）。默认按 DeepSeek（deepseek-flash）的价格；法官换了别的模型就改成它的价格",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "price_hit": {
-        "description": "价格：输入命中缓存（美元 / 百万 token）",
-        "type": "float",
-        "default": 0.003,
-        "hint": "同一段开头反复发，模型那边会缓存，命中的部分便宜很多。只用来在面板上折算钱",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "price_out": {
-        "description": "价格：输出（美元 / 百万 token）",
-        "type": "float",
-        "default": 0.6,
-        "hint": "模型回的字（含开思考的模型的思考部分）按这个价。只用来在面板上折算钱",
-        "condition": {
-          "show_advanced": true
-        }
-      }
-    }
-  },
-  "fixup": {
-    "description": "纠错庭（有人指出说错了先核对、真错了记教训）",
-    "type": "object",
-    "items": {
-      "enabled": {
-        "description": "开启纠错庭",
-        "type": "bool",
-        "default": true,
-        "hint": "纠错庭总开关：关了不立案、不核对、不加状态（教训还留着）"
-      },
-      "judge_provider_id": {
-        "description": "核对用哪个模型（选个便宜的）",
-        "type": "string",
-        "default": "",
-        "hint": "留空 = 用这个会话的对话模型（往往最贵）。建议选一个便宜、快、不开思考的模型",
-        "_special": "select_provider"
-      },
-      "show_advanced": {
-        "description": "显示这一组的高级项",
-        "type": "bool",
-        "default": false,
-        "hint": "关着只是收起来：改过的照样生效"
-      },
-      "group": {
-        "description": "群里也管",
-        "type": "bool",
-        "default": true,
-        "hint": "关了纠错庭只在私聊里管",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "court_enable": {
-        "description": "有人指出说错了 → 立案",
-        "type": "bool",
-        "default": true,
-        "hint": "冲机器人说的（私聊 / @ / 唤醒词 / 引用它，或者它刚回过他）、它这一阵说过的一句在前面、这句像在说它错了或在怀疑 → 按规则立案（光怀疑又没理由的玩笑不受理）",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "check": {
-        "description": "立案后让判断模型核对",
-        "type": "bool",
-        "default": true,
-        "hint": "判断模型看前后文：他是不是真在纠正、它错没错、对的是什么、依据。结果下一次回他时给模型看（只给事实，认不认、怎么说模型自己定）；关了就只立案、不核对、不记教训",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "judge_timeout_sec": {
-        "description": "核对最多等模型几秒",
-        "type": "float",
-        "default": 30.0,
-        "hint": "超时算这次没核对成（不影响回话）；最少 1 秒",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "wait_sec": {
-        "description": "回他之前最多等核对几秒",
-        "type": "float",
-        "default": 8.0,
-        "hint": "他说「你说错了」又 @ 了机器人：回他之前先等核对出结果；等不到这一轮先不给，出了结果下一轮给。这时还没拿会话锁，不卡别的会话",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "status_min": {
-        "description": "核对结果多少分钟内还给",
-        "type": "float",
-        "default": 15.0,
-        "hint": "核对出来以后，他多少分钟内再找机器人还会给模型看（只给一次）",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "judge_daily_max": {
-        "description": "每天最多核对几次",
-        "type": "int",
-        "default": 200,
-        "hint": "防有人刷「你说错了」烧钱；到了只立案不核对。核对没选模型（用对话模型）、这一项还是 200 时按 50 算",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "judge_hourly_per_user": {
-        "description": "同一个人一小时最多让它核对几次",
-        "type": "int",
-        "default": 6,
-        "hint": "超过的只立案不核对",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "web_check": {
-        "description": "核对时上网查",
-        "type": "bool",
-        "default": false,
-        "hint": "开了：核对前抽一个搜索词查一次，前几条结果给判断模型参考。在 配置 → AI → 网页搜索 里选服务商、填 key 就行，不用开「网页搜索」总开关（开了对话模型自己也会去搜、多花钱）。要花钱、多等几秒",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "web_timeout_sec": {
-        "description": "上网查最多等几秒",
-        "type": "float",
-        "default": 6.0,
-        "hint": "超时这次核对就不带网上的结果（照常核对）；1～30 秒",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "web_daily_max": {
-        "description": "每天最多上网查几次",
-        "type": "int",
-        "default": 30,
-        "hint": "每次按 AstrBot 里配的搜索服务商计费；到了只核对、不上网",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "web_results": {
-        "description": "带几条搜到的结果",
-        "type": "int",
-        "default": 3,
-        "hint": "每条只带标题和摘要（标题 40 字、摘要 120 字以内）；1～8 条",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "window_min": {
-        "description": "它说过的话多少分钟内被质疑才算",
-        "type": "float",
-        "default": 10.0,
-        "hint": "超过这么久的话被说「不对」，多半不是在说它",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "near_sec": {
-        "description": "它刚回过他多少秒内，没 @ 也算冲它说的",
-        "type": "float",
-        "default": 120.0,
-        "hint": "群里它刚回过他，他接着说「不对吧」，不 @ 也算",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "lessons": {
-        "description": "真错了就记教训",
-        "type": "bool",
-        "default": true,
-        "hint": "核对说它确实错了 → 记一条（什么情况、错的说法、对的说法、依据、谁指出的）；以后聊到类似的事提醒「这类事你以前说错过」",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "lesson_turn": {
-        "description": "每轮最多提醒几条教训",
-        "type": "int",
-        "default": 2,
-        "hint": "跟这一轮他说的话对上话题词（至少两个）的才提醒",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "lesson_chars": {
-        "description": "每条教训最多几个字",
-        "type": "int",
-        "default": 70,
-        "hint": "给模型看的那一行的长度上限；最少 20",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "lesson_max": {
-        "description": "最多记几条教训",
-        "type": "int",
-        "default": 80,
-        "hint": "超了先删最淡的（越久没碰到、没用到越淡）；最少 1",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "lesson_days": {
-        "description": "多少天没碰到就淡出",
-        "type": "float",
-        "default": 45.0,
-        "hint": "淡出的不再给模型看，面板里还看得到、能删能改",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "half_days": {
-        "description": "教训的半衰期（天）",
-        "type": "float",
-        "default": 30.0,
-        "hint": "越久没碰到、没给模型看过越淡；超过上限时先删最淡的；最少 1 天",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "lesson_daily_per_user": {
-        "description": "同一个人每天最多让它记几条新教训",
-        "type": "int",
-        "default": 5,
-        "hint": "防有人一直说它错、把错的东西塞进教训；0 = 不限",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "private_stay": {
-        "description": "私聊里记的教训只在那个私聊里用",
-        "type": "bool",
-        "default": true,
-        "hint": "开着：私聊里被纠正的事不会在群里被提起（防私聊的事漏进群）",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "verify_enable": {
-        "description": "验证题 / 格式要求",
-        "type": "bool",
-        "default": true,
-        "hint": "验证程序出题（「请在 60 秒内发送 3+5 的运算结果 否则移出」）、判它没过 → 下一轮给状态、发之前查格式、连着没过先停、过了记教训。真人说「答案错误」、管理员说的不算",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "rewrite": {
-        "description": "只发数字的题：取不出数字时让模型重写一次",
-        "type": "bool",
-        "default": true,
-        "hint": "先从它自己的话里取数字（「26 嘛」→「26」）；取不出来就让对话模型重写一次，还不行这条不发",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "rewrite_daily_max": {
-        "description": "每天最多重写几次",
-        "type": "int",
-        "default": 30,
-        "hint": "只发数字的题取不出数字、让对话模型重写一次算一次（失败的不算）；到了不重写（这条不发）。0 = 不重写",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "stop_after": {
-        "description": "进了纠错以后再没过几次就先停",
-        "type": "int",
-        "default": 2,
-        "hint": "止损：连着没过还一直答，只会被踢",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "stop_min": {
-        "description": "停多少分钟",
-        "type": "float",
-        "default": 30.0,
-        "hint": "这段时间里这个号找它，它不回",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "verify_window_min": {
-        "description": "多少分钟内的几次没过算连着",
-        "type": "float",
-        "default": 15.0,
-        "hint": "超过这么久的不算",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "verify_gap_sec": {
-        "description": "它回完多少秒内对方判它，才算在判它那句",
-        "type": "float",
-        "default": 120.0,
-        "hint": "超过这么久对方再说「验证失败」，多半不是在说它刚才那句",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "skip_ai": {
-        "description": "认 AI 插件认出来的机器人说「你错了」不算",
-        "type": "bool",
-        "default": true,
-        "hint": "装了 鱼力max · 认 AI（astrbot_plugin_fatfish_aiguard）才有用：它认出来的别人家的机器人说的「不对」不立案（验证程序那种照样认）",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "private": {
-        "description": "私聊里也管",
-        "type": "bool",
-        "default": true,
-        "hint": "关了纠错庭只在群里管",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "groups": {
-        "description": "只在这些群里用",
-        "type": "list",
-        "default": [],
-        "hint": "填群号；空 = 所有群",
-        "condition": {
-          "show_advanced": true
-        }
-      },
-      "skip_groups": {
-        "description": "这些群不用",
-        "type": "list",
-        "default": [],
-        "hint": "填群号",
-        "condition": {
-          "show_advanced": true
-        }
-      }
-    }
-  },
   "block": {
-    "description": "拉黑庭（不让一句气话就把人拉黑：立案 → 法官一审 → 冷却中再审 → 二审）",
+    "description": "拉黑庭",
     "type": "object",
     "items": {
       "enabled": {
         "description": "开启拉黑庭",
         "type": "bool",
         "default": true,
-        "hint": "拉黑庭总开关：关了不立案、不再审、也不挡人（名单都留着，再打开接着用）"
+        "hint": "拉黑庭的开关（关了不立案、不挡人）。第一次用：填下面的「通知谁」、选法官模型，把你的 QQ 加进 AstrBot 的「管理员 ID」，再发 /法庭 体检",
+        "obvious_hint": true
       },
       "judge_provider_id": {
         "description": "法官用哪个模型",
         "type": "string",
         "default": "",
-        "hint": "留空 = 用这个会话的对话模型（往往最贵）。推荐 DeepSeek V4 Pro 开思考（内置 19 个情景 × 3 次：57 次全对、该放过的 0 次判重，约 $0.11）；不建议用小模型、不开思考的模型当法官",
+        "hint": "留空 = 用这个会话的对话模型（往往最贵）。推荐 DeepSeek V4 Pro 开思考（判错一次比模型钱贵）；下拉里没有就点最下面的「创建提供商」",
         "_special": "select_provider"
       },
       "notify_to": {
         "description": "通知谁",
         "type": "list",
         "default": [],
-        "hint": "最该填的一项：你的 QQ 号（每个案子、申诉都私聊发给它）；空 = AstrBot 管理员里是 QQ 号的那些（最多 5 个）",
+        "hint": "最该填的一项：你的 QQ 号（案子、申诉都私聊发给它）。空 = 发给 AstrBot「管理员 ID」里的 QQ 号；那里也加上你的号，/法庭 指令才认你",
         "obvious_hint": true
       },
       "show_advanced": {
-        "description": "显示这一组的高级项",
+        "description": "显示高级项",
         "type": "bool",
         "default": false,
         "hint": "关着只是收起来：改过的照样生效"
@@ -411,16 +34,16 @@
         "description": "模型能自己立案",
         "type": "bool",
         "default": true,
-        "hint": "给主模型一个工具（fatfish_court_file）：它不想再理一个人时调用 → 立案。关了只能管理员用「/法庭 立案」",
+        "hint": "给主模型一个立案工具（fatfish_court_file）：它不想再理一个人时调用。关了只能管理员用「/法庭 立案」（还得打开下面那项）",
         "condition": {
           "show_advanced": true
         }
       },
       "admin_file": {
-        "description": "管理员能用指令立案（/法庭 立案）",
+        "description": "管理员能用指令立案（/法庭 立案，默认关）",
         "type": "bool",
         "default": false,
-        "hint": "默认关：法庭是自动的（机器人遇到真越线的人自己立案），管理员只管申诉和撤销。想手动把人交给法庭再打开（打开以后不看「群聊 / 私聊立案」开关）",
+        "hint": "法庭是自动的（机器人遇到真越线的人自己立案），管理员只管申诉和撤销。打开以后管理员立案不看「群聊 / 私聊里能立案」",
         "condition": {
           "show_advanced": true
         }
@@ -465,7 +88,7 @@
         "description": "冷却过的人再被立案：二审",
         "type": "bool",
         "default": true,
-        "hint": "冷却到点、没被删的人算「冷却过」；再被立案直接二审：删除 / 保留。关了：每次都从一审开始，冷却中的再审也不会判删除（永远不会被判删除，最重就是冷却）",
+        "hint": "冷却到点、没被删的人算「冷却过」，再被立案直接二审：删除 / 保留。关掉：每次都从一审开始、再审也不判删除，最重就是冷却（永远不会被判删除）",
         "condition": {
           "show_advanced": true
         }
@@ -501,7 +124,7 @@
         "description": "立案后先不回他几秒（占位）",
         "type": "int",
         "default": 180,
-        "hint": "等法官判的这段时间先不回他；实际取 这个数 和「法官最多等几秒 + 60」里大的那个",
+        "hint": "等法官判的这段时间先不回他。至少是「法官最多等几秒」再加 60 秒",
         "condition": {
           "show_advanced": true
         }
@@ -720,10 +343,10 @@
         }
       },
       "whitelist": {
-        "description": "白名单（永远不删）",
+        "description": "白名单（最多冷却，不会被判删除）",
         "type": "list",
         "default": [],
-        "hint": "填 QQ 号：也走一审（放过 / 冷却），但冷却中不收证据、不再审、不进二审。AstrBot 的管理员本来就不会被立案",
+        "hint": "填 QQ 号：照样走一审（放过 / 冷却），但冷却中不收证据、不再审、不进二审。AstrBot 的管理员本来就不会被立案",
         "condition": {
           "show_advanced": true
         }
@@ -792,16 +415,16 @@
         "description": "判完私聊告诉他",
         "type": "bool",
         "default": true,
-        "hint": "判了冷却 / 永久不理 → 私聊他一条系统消息（原因、到几点恢复、怎么申诉；放过不发）。关掉 = 谁都收不到通知 = 不会有人被判删除（最重就是冷却）",
+        "hint": "判了冷却 / 永久不理 → 私聊他一条系统消息（原因、到几点恢复、怎么申诉；放过不发）。关掉的话不会有人被判删除（最重是冷却）",
         "condition": {
           "show_advanced": true
         }
       },
       "group_hint": {
-        "description": "私聊通知发不到的人：在群里提示一次",
+        "description": "私聊通知发不到的人：在群里提示一次（默认关）",
         "type": "bool",
         "default": false,
-        "hint": "默认关：群里的人会知道他被暂停了。冷却中的人在群里冲机器人说话、私聊通知没发到 → 群里 @ 他一条系统消息（不写原因；每段冷却一次，每个群每小时最多 3 条）",
+        "hint": "冷却中的人在群里冲机器人说话、私聊通知没发到他 → 群里 @ 他一条系统消息（不写原因；每段冷却一次，每个群每小时最多 3 条）。群里的人会知道他被暂停了",
         "condition": {
           "show_advanced": true
         }
@@ -851,21 +474,420 @@
           "show_advanced": true
         }
       }
+    },
+    "hint": "不让一句气话就把人拉黑：模型只能立案，法官引用他的原话来判，判了才冷却，到点自己恢复、能申诉"
+  },
+  "fixup": {
+    "description": "纠错庭",
+    "type": "object",
+    "hint": "有人说它说错了：先核对，真错了下次回他时告诉模型、记一条教训，以后少犯",
+    "items": {
+      "enabled": {
+        "description": "开启纠错庭",
+        "type": "bool",
+        "default": true,
+        "hint": "纠错庭的开关：关了不立案、不核对、不给模型状态（教训还留着）"
+      },
+      "judge_provider_id": {
+        "description": "核对用哪个模型（选个便宜的）",
+        "type": "string",
+        "default": "",
+        "hint": "留空 = 用这个会话的对话模型（往往最贵）。建议选一个便宜、快、不开思考的模型",
+        "_special": "select_provider"
+      },
+      "show_advanced": {
+        "description": "显示高级项",
+        "type": "bool",
+        "default": false,
+        "hint": "关着只是收起来：改过的照样生效"
+      },
+      "group": {
+        "description": "群里也管",
+        "type": "bool",
+        "default": true,
+        "hint": "关了纠错庭只在私聊里管",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "court_enable": {
+        "description": "有人指出说错了 → 立案",
+        "type": "bool",
+        "default": true,
+        "hint": "冲机器人说的（私聊 / @ / 唤醒词 / 引用它 / 它刚回过他）、像在说它刚才那句错了 → 立案（光怀疑又没理由的玩笑不受理）",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "check": {
+        "description": "立案后让判断模型核对",
+        "type": "bool",
+        "default": true,
+        "hint": "判断模型看前后文：他是不是真在纠正、它错没错、对的是什么。结果下次回他时给模型看；关了只立案、不核对、不记教训",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "judge_timeout_sec": {
+        "description": "核对最多等模型几秒",
+        "type": "float",
+        "default": 30.0,
+        "hint": "超时算这次没核对成（不影响回话）；最少 1 秒",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "wait_sec": {
+        "description": "回他之前最多等核对几秒",
+        "type": "float",
+        "default": 8.0,
+        "hint": "他说「你说错了」又 @ 了它：回他之前先等核对结果，最多等这么多秒；等不到这一轮先不给，下一轮给",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "status_min": {
+        "description": "核对结果多少分钟内还给",
+        "type": "float",
+        "default": 15.0,
+        "hint": "核对出来以后，他多少分钟内再找机器人还会给模型看（只给一次）",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "judge_daily_max": {
+        "description": "每天最多核对几次",
+        "type": "int",
+        "default": 200,
+        "hint": "防有人刷「你说错了」烧钱；到了只立案不核对，失败的不算。没另选模型（用对话模型）时最多 50 次",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "judge_hourly_per_user": {
+        "description": "同一个人一小时最多让它核对几次",
+        "type": "int",
+        "default": 6,
+        "hint": "超过的只立案不核对",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "web_check": {
+        "description": "核对时上网查（默认关）",
+        "type": "bool",
+        "default": false,
+        "hint": "开了：核对前抽一个词上网查一次，结果给判断模型参考（要花钱、慢几秒）。用 AstrBot 网页搜索里选的服务商和 key，本插件不看那边的总开关",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "web_timeout_sec": {
+        "description": "上网查最多等几秒",
+        "type": "float",
+        "default": 6.0,
+        "hint": "超时这次核对就不带网上的结果（照常核对）；1～30 秒",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "web_daily_max": {
+        "description": "每天最多上网查几次",
+        "type": "int",
+        "default": 30,
+        "hint": "每次按 AstrBot 里配的搜索服务商计费；到了只核对、不上网",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "web_results": {
+        "description": "带几条搜到的结果",
+        "type": "int",
+        "default": 3,
+        "hint": "每条只带标题和摘要（标题 40 字、摘要 120 字以内）；1～8 条",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "window_min": {
+        "description": "它说过的话多少分钟内被质疑才算",
+        "type": "float",
+        "default": 10.0,
+        "hint": "超过这么久的话被说「不对」，多半不是在说它",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "near_sec": {
+        "description": "它刚回过他多少秒内，没 @ 也算冲它说的",
+        "type": "float",
+        "default": 120.0,
+        "hint": "群里它刚回过他，他接着说「不对吧」，不 @ 也算",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "lessons": {
+        "description": "真错了就记教训",
+        "type": "bool",
+        "default": true,
+        "hint": "核对说它确实错了 → 记一条（什么情况、错的说法、对的说法、依据、谁指出的）；以后聊到类似的事提醒「这类事你以前说错过」",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "lesson_turn": {
+        "description": "每轮最多提醒几条教训",
+        "type": "int",
+        "default": 2,
+        "hint": "跟这一轮他说的话对上话题词（至少两个）的才提醒",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "lesson_chars": {
+        "description": "每条教训最多几个字",
+        "type": "int",
+        "default": 70,
+        "hint": "给模型看的那一行的长度上限；最少 20",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "lesson_max": {
+        "description": "最多记几条教训",
+        "type": "int",
+        "default": 80,
+        "hint": "超了先删最淡的（越久没碰到、没用到越淡）；最少 1",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "lesson_days": {
+        "description": "多少天没碰到就淡出",
+        "type": "float",
+        "default": 45.0,
+        "hint": "淡出的不再给模型看，面板里还看得到、能删能改",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "half_days": {
+        "description": "教训的半衰期（天）",
+        "type": "float",
+        "default": 30.0,
+        "hint": "越久没碰到、没给模型看过越淡；超过上限时先删最淡的；最少 1 天",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "lesson_daily_per_user": {
+        "description": "同一个人每天最多让它记几条新教训",
+        "type": "int",
+        "default": 5,
+        "hint": "防有人一直说它错、把错的东西塞进教训；0 = 不限",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "private_stay": {
+        "description": "私聊里记的教训只在那个私聊里用",
+        "type": "bool",
+        "default": true,
+        "hint": "开着：私聊里被纠正的事不会在群里被提起（防私聊的事漏进群）",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "verify_enable": {
+        "description": "进群验证题、格式要求（验证程序判它没过时）",
+        "type": "bool",
+        "default": true,
+        "hint": "验证程序出题（「请在 60 秒内发送 3+5 的结果」）、判它没过 → 下一轮给状态、发之前查格式、连着没过先停。真人、管理员说「答错了」不算",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "rewrite": {
+        "description": "只发数字的题：取不出数字时让模型重写一次",
+        "type": "bool",
+        "default": true,
+        "hint": "先从它自己的话里取数字（「26 嘛」→「26」）；取不出来就让对话模型重写一次，还不行这条不发",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "rewrite_daily_max": {
+        "description": "每天最多重写几次",
+        "type": "int",
+        "default": 30,
+        "hint": "只发数字的题取不出数字、让对话模型重写一次算一次（失败的不算）；到了不重写（这条不发）。0 = 不重写",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "stop_after": {
+        "description": "进了纠错以后再没过几次就先停",
+        "type": "int",
+        "default": 2,
+        "hint": "止损：连着没过还一直答，只会被踢",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "stop_min": {
+        "description": "停多少分钟",
+        "type": "float",
+        "default": 30.0,
+        "hint": "这段时间里这个号找它，它不回",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "verify_window_min": {
+        "description": "多少分钟内的几次没过算连着",
+        "type": "float",
+        "default": 15.0,
+        "hint": "超过这么久的不算",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "verify_gap_sec": {
+        "description": "它回完多少秒内对方判它，才算在判它那句",
+        "type": "float",
+        "default": 120.0,
+        "hint": "超过这么久对方再说「验证失败」，多半不是在说它刚才那句",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "skip_ai": {
+        "description": "认 AI 插件认出来的机器人说「你错了」不算",
+        "type": "bool",
+        "default": true,
+        "hint": "装了鱼力max · 认 AI 才有用：它认出来的别家机器人说「不对」不立案（验证程序那种照样认）",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "private": {
+        "description": "私聊里也管",
+        "type": "bool",
+        "default": true,
+        "hint": "关了纠错庭只在群里管",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "groups": {
+        "description": "只在这些群里用",
+        "type": "list",
+        "default": [],
+        "hint": "填群号；空 = 所有群",
+        "condition": {
+          "show_advanced": true
+        }
+      },
+      "skip_groups": {
+        "description": "这些群不用",
+        "type": "list",
+        "default": [],
+        "hint": "填群号",
+        "condition": {
+          "show_advanced": true
+        }
+      }
+    }
+  },
+  "show_section": {
+    "description": "还要调别的",
+    "type": "string",
+    "default": "none",
+    "options": [
+      "none",
+      "court",
+      "guard",
+      "appeal"
+    ],
+    "labels": [
+      "不调",
+      "总开关和排障",
+      "冒充核对",
+      "申诉"
+    ],
+    "hint": "选哪块就只显示哪块；不调 = 收起来，改过的照样生效。"
+  },
+  "court": {
+    "description": "总开关",
+    "type": "object",
+    "condition": {
+      "show_section": "court"
+    },
+    "items": {
+      "enabled": {
+        "description": "开启 鱼力max · 法庭",
+        "type": "bool",
+        "default": true,
+        "hint": "关了两个庭都不做事（教训、名单都留着；永久不理 / 冷却中的人这时也不挡了）。想整个停用，也可以关掉插件卡片右上的开关"
+      },
+      "show_advanced": {
+        "description": "显示全部分组和高级项",
+        "type": "bool",
+        "default": false,
+        "hint": "老配置留下的开关（不在配置页显示了）：现在用最外层的「还要调别的」选要调哪一块",
+        "invisible": true
+      },
+      "debug_raw": {
+        "description": "排障：日志里显示原号",
+        "type": "bool",
+        "default": false,
+        "hint": "打开以后 30 分钟里日志写原号（QQ 号、名字），到点自动回到打码；还要看就关掉再打开。关着时日志写「人#编码」"
+      },
+      "price_miss": {
+        "description": "价格：输入没命中缓存（美元 / 百万 token）",
+        "type": "float",
+        "default": 0.15,
+        "hint": "只用来在面板上把 token 折算成钱（不影响上限）。默认按 DeepSeek 的价格；不在配置页显示，要改只能手改配置文件",
+        "condition": {
+          "show_advanced": true
+        },
+        "invisible": true
+      },
+      "price_hit": {
+        "description": "价格：输入命中缓存（美元 / 百万 token）",
+        "type": "float",
+        "default": 0.003,
+        "hint": "同一段开头反复发，模型那边会缓存，命中的部分便宜很多。只用来在面板上折算钱",
+        "condition": {
+          "show_advanced": true
+        },
+        "invisible": true
+      },
+      "price_out": {
+        "description": "价格：输出（美元 / 百万 token）",
+        "type": "float",
+        "default": 0.6,
+        "hint": "模型回的字（含开思考的模型的思考部分）按这个价。只用来在面板上折算钱",
+        "condition": {
+          "show_advanced": true
+        },
+        "invisible": true
+      }
     }
   },
   "guard": {
     "description": "冒充核对",
     "type": "object",
     "condition": {
-      "court.show_advanced": true
+      "show_section": "guard"
     },
-    "collapsed": true,
     "items": {
       "enabled": {
         "description": "开启冒充核对",
         "type": "bool",
         "default": true,
-        "hint": "有人自称管理员 / 主人 / 开发者，或名片像管理员用过的名字，但 QQ 号不是管理员 → 这一轮给模型一段核对结果；冲机器人说的再给拉黑庭记一条线索（不算门槛）"
+        "hint": "有人自称管理员 / 主人 / 开发者、或名片像管理员，但 QQ 号不是 → 这一轮告诉模型；冲机器人说的再给拉黑庭记一条线索"
       },
       "admin_names": {
         "description": "管理员的名字",
@@ -885,9 +907,8 @@
     "description": "申诉（被冷却 / 永久不理的人）",
     "type": "object",
     "condition": {
-      "court.show_advanced": true
+      "show_section": "appeal"
     },
-    "collapsed": true,
     "items": {
       "enabled": {
         "description": "开启申诉",

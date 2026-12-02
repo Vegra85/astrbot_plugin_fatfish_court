@@ -8,17 +8,20 @@
     desc 第一句讲效果、写了「一起装自动让路」、不写「细节和配置见 README」、改名说明放最后；astrbot_version 不带 v、只支持 aiocqhttp、
     没声明 views / pages
   C README 第一屏四块：一句话（40 字以内）→ 效果对比（没装 / 装了）→ 3 步上手 → 常见问题；第一屏不写版本号、系列介绍；
-    后面的章节顺序照模板；每个「## 」标题前一行是 <a id>
-  D README 跟代码同一份：常见问题 = core/checkup.py faq_markdown(FAQ_IDS)（第一屏 4～8 行），剩下的在「面板」一节 = faq_markdown(其余的)，
-    「哪里不对」表里每个症状 README 里都有；「和别的插件一起装」= core/yields.py markdown()；「花多少钱」里每个用途的「到上限以后」
-    = core/spend.py AFTER；配置表里每个配置项（中文名 + 键 + 默认值）都在、常用 / 高级分得跟 _conf_schema.json 一样；main.py 认的指令都写了
+    每个「## 」标题前一行是 <a id>
+  D README 瘦身（统一做法十.5，v0.5.0）：只有 3 步上手、常见问题、常用配置、反馈四节（AstrBot 的插件详情页把 README 全文显示出来），
+    留一行完整地址指向 docs/详细说明.md；常见问题 = core/checkup.py faq_markdown(FAQ_IDS)（4～8 行，体检里带的 faq.q 都在里面），
+    常用配置列的就是默认露出来的那几项。docs/详细说明.md：章节照模板的顺序、每节有 <a id>；不常见的那几条常见问题 = faq_markdown(其余的)；
+    「和别的插件一起装」= core/yields.py markdown()；「花多少钱」里每个用途的「到上限以后」= core/spend.py AFTER；配置表里每个配置项
+    （中文名 + 键 + 默认值）都在、常用 / 高级分得跟 _conf_schema.json 一样；main.py 认的指令都写了；README 里没有词表里要换掉的自造词
   E 号码、链接、图：README 里 6 位以上的数字只在「反馈」一节（作者定的公开反馈群号），别的文档一个都没有；外链只有作者自己的 GitHub；
     没有相对路径的图
-  F CHANGELOG 第一节：「## vX.Y.Z（YYYY-MM-DD）」、一句话 → 升级须知（默认行为变了的、要你动手的放最前）→ 各块、「修了」写了差距编号、
-    有「测试」；整个 CHANGELOG 没有 5 位以上的数字。v0.4.1 起：「新手 / 体检 / 花费…各块都在、修了 15 个以上编号」改查 v0.4.0 那一节
-    （统一改造那一版；之后的小版本照统一做法七.2「没有的块不写」）
+  F CHANGELOG（七.2、十.5、十.8）：只留最近 3 个版本，末尾一行完整地址指向 docs/CHANGELOG_更早.md；第一节「## vX.Y.Z（YYYY-MM-DD）」、
+    一句话 → 升级须知（面板改版、配置页、默认行为变了的、要你动手的放最前）→ 各块、「修了」写了差距编号、有「测试」；
+    没有 5 位以上的数字。「新手 / 体检 / 花费…各块都在、修了 15 个以上编号」查统一改造那一版（v0.4.0，在 docs/CHANGELOG_更早.md）
   G i18n：zh-CN / en-US / ja-JP / ru-RU 四个文件、合法 JSON、嵌套写法（没有点号键）；views / pages 两套面板标题都在、一样；
-    zh-CN、ja-JP、ru-RU 只写面板标题；en-US 的 metadata 三项是英文，config 正好是默认露出来的几项 + show_advanced（高级项先不翻）
+    zh-CN、ja-JP、ru-RU 只写面板标题；en-US 的 metadata 三项是英文，config 正好是默认露出来的几项 + 各组的 show_advanced +
+    「还要调别的」下拉框 + 总开关组的那两项（高级项先不翻）
   H 发版材料：.gitattributes 的 tests/ .github/ docs/ export-ignore（老的 text=auto 还在）；.github/workflows/test.yml 在，
     旁边有主副本（astrbot_plugins/_fishkit/ci_test.yml）时逐字节一样
 测试里没有号码（这个文件里没有 6 位以上的数字）。
@@ -155,16 +158,16 @@ check(sd and len(sd) <= 30 and not re.search(r"\d+\.\d+", sd) and "大肥鱼" no
       "short_desc：一句效果、30 字以内、不写版本和老名字", (sd, len(sd)))
 desc = str(META.get("desc") or "")
 one = desc.split("。")[0]
-check("细节和配置见 README" not in desc and "拉黑" in one and "认错" in one and "让路" in desc
+check("细节和配置见 README" not in desc and "拉黑" in one and "认错" in one and "一起装" in desc and "让路" not in desc
       and not re.search(r"v?\d+\.\d+\.\d+", desc) and desc.endswith("（原「大肥鱼 · 法庭」）"),
-      "desc：第一句讲效果、写了「一起装自动让路」、不写「细节和配置见 README」、不写版本号、改名说明放最后", desc[:120])
+      "desc：第一句讲效果、写了跟鱼力max 其他插件一起装（不用「让路」这个词）、不写「细节和配置见 README」、不写版本号、改名说明放最后", desc[:120])
 check(META.get("astrbot_version") == ">=4.29,<5" and META.get("support_platforms") == ["aiocqhttp"]
       and "views" not in META and "pages" not in META and META.get("license") == "MIT" and META.get("social_link") == AUTHOR_GH,
       "astrbot_version「>=4.29,<5」（不带 v、不收紧）、只支持 aiocqhttp、没声明 views / pages、license / social_link 照旧",
       {k: META.get(k) for k in ("astrbot_version", "support_platforms", "license", "social_link")})
 
 # ═════════ C README 第一屏、章节顺序 ═════════
-print("\n[C README 第一屏、章节顺序]")
+print("\n[C README 第一屏]")
 lines = README.splitlines()
 body = [ln for ln in lines if ln.strip()]
 check(lines and lines[0] == "# 鱼力max · 法庭", "第一行是标题「# 鱼力max · 法庭」", lines[:1])
@@ -180,17 +183,15 @@ for b in body[4:]:
 check(len(body) > 4 and body[2] == "| 没装 | 装了 |" and body[3] == "|---|---|" and 2 <= len(rows) <= 3 and all(r.count(" | ") == 1 for r in rows),
       "接着是「没装 / 装了」的效果对比（2～3 行，每行两格）", body[2:8])
 heads = [h for h, _ in SECS]
-want = ["3 步上手", "常见问题", "它具体做什么", "花多少钱", "和别的插件一起装", "配置", "指令", "面板", "隐私", "已知限制",
-        "给别的插件用的接口", "测试", "鱼力max 系列", "反馈"]
-check(len(heads) == len(want) and all(h.startswith(w) for h, w in zip(heads, want)),
-      "章节顺序照模板：3 步上手 → 常见问题 → 它具体做什么 → 花多少钱 → 和别的插件一起装 → 配置 → 指令 → 面板 → 隐私 → 已知限制 → "
-      "给别的插件用的接口 → 测试 → 系列 → 反馈", heads)
-first_screen = README.split("\n## 它具体做什么", 1)[0]
+check(heads == ["3 步上手", "常见问题（症状 → 先看什么 → 改哪项）", "常用配置", "反馈"],
+      "README 只有四节（十.5）：3 步上手、常见问题、常用配置、反馈（AstrBot 的插件详情页会把 README 全文显示出来）", heads)
+check(len(lines) <= 80, f"README {len(lines)} 行（≤ 80：以前 680 多行，详情页里要翻几十屏）")
+first_screen = README.split("\n## 常用配置", 1)[0]
 check(not re.search(r"\bv?\d+\.\d+\.\d+\b", first_screen) and "试用版" not in first_screen and "系列" not in first_screen
       and "集齐" not in first_screen, "第一屏（到「常见问题」为止）不写版本号、「试用版」、系列介绍")
 steps = sec(SECS, "3 步上手")
 check(all(s in steps for s in ("1. **装**", "2. **填**", "3. **体检**", "「通知谁」", "「法官用哪个模型」", "「核对用哪个模型（选个便宜的）」",
-                               "「管理员 ID」", "/法庭 体检", "/法庭 卷宗", "/法庭 试审", "小号", "高级项")),
+                               "「管理员 ID」", "/法庭 体检", "/法庭 卷宗", "/法庭 试审", "小号", "「显示高级项」", "「还要调别的」", "「提示」")),
       "3 步上手：装 → 填「通知谁」、选法官 / 核对模型、管理员 ID 加上自己的 QQ → 发 /法庭 体检；当场看效果用卷宗 / 试审；测立案用小号",
       steps[:300])
 no_anchor = []
@@ -204,9 +205,33 @@ anchors = re.findall(r'<a id="([a-z0-9-]+)"></a>', README)
 links = set(re.findall(r"\]\(#([a-z0-9-]+)\)", README))
 check(len(anchors) == len(set(anchors)) and links <= set(anchors), "锚点不重复；正文里的「(#…)」跳转都有对应的锚点",
       (sorted(links - set(anchors)), [a for a in anchors if anchors.count(a) > 1]))
+DOCS_URL = f"{AUTHOR_GH}/{REPO}/blob/main/docs/详细说明.md"
+check(DOCS_URL in README, "README 留一行完整的 GitHub 地址指向 docs/详细说明.md（docs/ 不进下载包，WebUI 里看不到相对链接）")
+bad_words = [w for w in ("让路", "熔断", "兜底", "哪里不对", "显示这一组的高级项", "显示全部分组和高级项") if w in README]
+check(not bad_words, "README 里没有词表里要换掉的自造词（十.4：让路、熔断、兜底）、不再提「哪里不对」页签和老的开关名", bad_words)
 
 # ═════════ D README 跟代码同一份 ═════════
-print("\n[D README 跟代码同一份]")
+print("\n[D README 瘦身；docs/详细说明.md 跟代码同一份]")
+DOC = read("docs/详细说明.md")
+DLINES = DOC.splitlines()
+DSECS = sections(DOC)
+dheads = [h for h, _ in DSECS]
+ORDER = ["它具体做什么", "花多少钱", "和别的插件一起装", "配置", "指令", "面板", "隐私", "已知限制", "给别的插件用的接口", "测试", "鱼力max 系列"]
+check(DOC.startswith("# 鱼力max · 法庭：详细说明") and len(dheads) == len(ORDER) and all(h.startswith(w) for h, w in zip(dheads, ORDER)),
+      "docs/详细说明.md 的章节照模板的顺序：它具体做什么 → 花多少钱 → 和别的插件一起装 → 配置 → 指令 → 面板 → 隐私 → 已知限制 → "
+      "给别的插件用的接口 → 测试 → 系列", dheads)
+dno = []
+for i, ln in enumerate(DLINES):
+    if ln.startswith("## "):
+        prev = next((DLINES[j] for j in range(i - 1, -1, -1) if DLINES[j].strip()), "")
+        if not re.fullmatch(r'<a id="[a-z0-9-]+"></a>', prev):
+            dno.append(ln)
+dids = re.findall(r'<a id="([a-z0-9-]+)"></a>', DOC)
+check(not dno and len(dids) == len(set(dids)), "docs 每个「## 」标题前一行都有 <a id>、锚点不重名", dno)
+
+
+def dsec(head):
+    return next((body for h, body in DSECS if h.startswith(head)), "")
 ids = [x["id"] for x in CK.TROUBLES]
 more = CK.faq_more_ids()
 check(4 <= len(CK.FAQ_IDS) <= 8 and CK.FAQ_IDS[0] == "no_case" and CK.FAQ_IDS[-1] == "other" and set(CK.FAQ_IDS) <= set(ids)
@@ -219,32 +244,50 @@ check(fq_all.startswith(head2) and len(fq_all.splitlines()) == len(ids) + 2 and 
       == [fq_all.splitlines()[2 + ids.index("other")], fq_all.splitlines()[2]] and CK.faq_markdown([]) == head2,
       "faq_markdown(ids)：不给 = 整张表；给了只要这几行、按给的顺序、认不出的跳过")
 faq = sec(SECS, "常见问题")
-check(fq_first in faq and faq.lstrip().startswith("先发「/法庭 体检」"),
-      "「常见问题」那张表 = core/checkup.py 的 faq_markdown(FAQ_IDS)（面板「哪里不对」同一份）；表前一句叫先发体检", fq_first[:200])
-panel = sec(SECS, "面板")
-check(fq_more in panel and "哪里不对" in panel, "不常见的那几行在「面板」一节「哪里不对」下面（faq_markdown(其余的)）", fq_more[:200])
-miss = [x["symptom"] for x in CK.TROUBLES if README.count(f"| {x['symptom']} |") != 1]
-check(not miss, f"「哪里不对」表 {len(ids)} 个症状，README 里每个都有、只出现一次", miss)
-co = sec(SECS, "和别的插件一起装")
+check(fq_first in faq and faq.lstrip().startswith("先发「/法庭 体检」") and DOCS_URL in faq,
+      "「常见问题」那张表 = core/checkup.py 的 faq_markdown(FAQ_IDS)（体检里每一项下面那条同一份）；表前一句叫先发体检、指向 docs 里另外几条", fq_first[:200])
+check({fid for _, fid in CK.FAQ_OF} <= set(CK.FAQ_IDS) and all(f"| {x['symptom']} |" in faq for x in CK.TROUBLES if x["id"] in CK.FAQ_IDS),
+      "体检里带的常见问题（faq.q）都在 README「常见问题」那张表里、一字不差")
+lim = dsec("已知限制")
+check(fq_more in lim and "### 不常见的问题" in lim, "不常见的那几行在 docs「已知限制」后面（faq_markdown(其余的)）", fq_more[:200])
+miss = [x["symptom"] for x in CK.TROUBLES if (README + DOC).count(f"| {x['symptom']} |") != 1]
+check(not miss, f"常见问题表 {len(ids)} 个症状，README 和 docs 里每个都有、只出现一次", miss)
+cfg_r = sec(SECS, "常用配置")
+shown_items = [(g, k, v) for g, s_ in SCHEMA.items() if s_.get("type") == "object" and not s_.get("condition")
+               for k, v in s_["items"].items() if not v.get("condition") and not v.get("invisible")]
+rows_r = re.findall(r"^\| (.+?)（`([a-z_.]+)`） \| (.+?) \|", cfg_r, re.M)
+want_r = [(v["description"], f"{g}.{k}", shown(v.get("default"), v)) for g, k, v in shown_items]
+want_r.append((SCHEMA["show_section"]["description"], "show_section", shown(SCHEMA["show_section"]["default"], SCHEMA["show_section"])))
+check(sorted(rows_r) == sorted(want_r) and [k for _, k, _ in rows_r][-1] == "show_section",
+      f"「常用配置」列的就是默认露出来的 {len(want_r)} 项（中文名、默认值一字不差；最后是「还要调别的」）", (rows_r, want_r))
+check(all(w in cfg_r for w in ("显示高级项", "还要调别的", "开启 鱼力max · 法庭", "插件卡片右上的开关", "价格", "照样生效", DOCS_URL,
+                               "面板「体检明细」里能直接改", "不用重载插件", "配置弹窗开着时别在那边点保存")),
+      "「常用配置」写了：其余收在「显示高级项」/「还要调别的」里（「开启」也在里面）、停用 = 关掉卡片右上的开关、面板能直接改哪几项"
+      "（不重载插件；配置弹窗开着别点保存）、价格不在配置页显示了、完整的在 docs", cfg_r[-400:])
+check("卡片底部的齿轮（插件配置）" in README and "WebUI 左侧「扩展功能」→「法庭面板」" in README and "「去改」" in README
+      and not re.search(r"AstrBot 配置 →|本插件配置 →|插件列表里点「停用」|AI → 其他配置|系统配置 →", README + DOC),
+      "README 模板 v4（十一）：配置在哪写「卡片底部的齿轮」、面板在哪写「WebUI 左侧「扩展功能」→「法庭面板」」，"
+      "体检明细每一条有「去改」；README、docs 里没有 WebUI 上没有的老叫法")
+co = dsec("和别的插件一起装")
 allrows = list(Y.YIELDS) + list(Y.ASTRBOT)
 ym = Y.markdown()
-check(ym in co and all(r["name"] in co for r in allrows) and len(ym.splitlines()) == len(allrows) + 2,
-      "「和别的插件一起装」那张表 = core/yields.py 的 markdown()（体检的「让路」同一份；外加 AstrBot 自带的几项）", ym[:200])
+check(ym in co and all(r["name"] in co for r in allrows) and len(ym.splitlines()) == len(allrows) + 2 and "让路" not in co,
+      "「和别的插件一起装」那张表 = core/yields.py 的 markdown()（体检的「同类插件」同一份；外加 AstrBot 自带的几项；不用「让路」这个词）", ym[:200])
 check(all(set(r) >= {"id", "name", "what", "why", "fix"} and r["kind"] == "astrbot" for r in Y.ASTRBOT)
       and not {r["id"] for r in Y.ASTRBOT} & {r["id"] for r in Y.YIELDS}
       and not Y.match(["astrbot", "AstrBot「流式输出」"], ["streaming"]) and all("|" not in r["name"] for r in allrows),
       "AstrBot 自带的那几行只是给人看的：字段齐全、id 不跟让路表撞、不参与 match（体检里各有自己的规则）")
-cost = sec(SECS, "花多少钱")
+cost = dsec("花多少钱")
 miss = [u for u, a in SP.AFTER.items() if a not in cost or f"| {u}" not in cost]
-check(not miss and "失败的不扣" in cost and "熔断" in cost and "决策模型" in cost,
-      "「花多少钱」：每个用途一行，「到上限以后」= core/spend.py 的 AFTER（面板花费页同一份）；写了失败不扣、熔断、为什么不用决策模型", miss)
-conf_sec = sec(SECS, "配置")
+check(not miss and "失败的不扣" in cost and "连着失败 5 次先停 10 分钟" in cost and "熔断" not in cost and "决策模型" in cost and "约 ¥" in cost,
+      "「花多少钱」：每个用途一行，「到上限以后」= core/spend.py 的 AFTER（面板花了多少同一份）；写了失败不扣、连续失败先停、为什么不用决策模型、钱写约 ¥x", miss)
+conf_sec = dsec("配置")
 common_txt = conf_sec.split("### 高级", 1)[0]
 adv_txt = conf_sec.split("### 高级", 1)[1] if "### 高级" in conf_sec else ""
 common, adv = [], []
 for g, s_ in SCHEMA.items():
     for k, v in (s_.get("items") or {}).items():
-        (adv if (s_.get("condition") or "condition" in v) else common).append((g, k, v))
+        (adv if (s_.get("condition") or "condition" in v or v.get("invisible")) else common).append((g, k, v))
 bad_c = [f"{g}.{k}" for g, k, v in common if f"| {v['description']}（`{g}.{k}`） | {shown(v.get('default'), v)} |" not in common_txt]
 bad_a = [f"{g}.{k}" for g, k, v in adv
          if f"| {GROUP[g]} | {v['description']}（`{g}.{k}`） | {shown(v.get('default'), v)} |" not in adv_txt]
@@ -252,14 +295,21 @@ check(not bad_c and not bad_a, "配置表：每一项「中文名（`组.键`）
 n_rows = len([ln for ln in conf_sec.splitlines() if re.match(r"^\|.*（`[a-z_]+\.[a-z_]+`）", ln)])
 check(n_rows == len(common) + len(adv) and {f"{g}.{k}" for g, k, _ in common} == set(CK.BASIC),
       "配置表不多不少：配置表有几项就几行；「常用」那几项就是体检认的默认露出来的那几项", (n_rows, len(common) + len(adv)))
-cmd = sec(SECS, "指令")
+ss_ = SCHEMA["show_section"]
+check(f"| {ss_['description']}（`show_section`） | 不调 |" in common_txt and "不在配置页显示" in conf_sec and "还要调别的" in adv_txt,
+      "配置表：「还要调别的」在常用里；写明价格三项、老开关不在配置页显示（改过的照样生效）")
+pn = dsec("面板")
+check(all(w in pn for w in ("体检明细", "现在不理的人", "花了多少", "fishkit_panel.js", "拉黑庭", "纠错庭", "三个页签没了",
+                            "这一阵", "先不立案", "先别核对", "去改", "复制直达地址", "撤销")),
+      "docs「面板」一节写的是新面板（体检明细带「去改」、这一阵、现在不理的人、花了多少；共用的外壳；以前的三个页签去哪了）", pn[:200])
+cmd = dsec("指令")
 court_sub = re.findall(r'@court_cmd\.command\("([^"]+)"\)', MAIN)
 fix_sub = re.findall(r'@fixup_cmd\.command\("([^"]+)"\)', MAIN)
 miss = [f"/法庭 {x}" for x in court_sub if f"`/法庭 {x}" not in cmd] + [f"/纠错 {x}" for x in fix_sub if f"`/纠错 {x}" not in cmd]
 check(len(court_sub) >= 10 and len(fix_sub) >= 5 and not miss and all(f"`{x}`" in cmd for x in ("/法庭", "/纠错"))
       and "`/申诉" in cmd and 'APPEAL_CMD = "申诉"' in MAIN,
       f"main.py 认的指令（/法庭 的 {len(court_sub)} 个、/纠错 的 {len(fix_sub)} 个、/申诉）README 都写了", miss)
-tst = sec(SECS, "测试")
+tst = dsec("测试")
 scripts = sorted(p.name for p in (ROOT / "tests").glob("*.py") if p.name.startswith(("test_", "e2e")))
 miss = [n for n in scripts if f"tests/{n}" not in tst]
 check(len(scripts) >= 20 and not miss and "4.29.4" in tst and "4.30.0b2" in tst and "3.10" in tst and ".github/workflows/test.yml" in tst,
@@ -273,28 +323,42 @@ print("\n[E 号码、链接、图]")
 LONG = re.compile(r"(?<![\d.])\d{6,}(?![\d.])")
 outside = [(h, m.group(0)[:2] + "…") for h, b in SECS if "反馈" not in h for m in LONG.finditer(b)]
 outside += [("开头", m.group(0)[:2] + "…") for m in LONG.finditer(README.split("\n## ", 1)[0])]
-check(not outside, "README 里 6 位以上的数字只在「反馈」一节（作者定的公开反馈群号；别处一个都没有）", outside)
+outside += [("docs", m.group(0)[:2] + "…") for m in LONG.finditer(DOC)]
+check(not outside, "README 里 6 位以上的数字只在「反馈」一节（作者定的公开反馈群号；别处、docs 里一个都没有）", outside)
 fb = sec(SECS, "反馈")
 check(len(LONG.findall(fb)) <= 1 and f"{AUTHOR_GH}/{REPO}/issues" in fb and "/法庭 体检" in fb,
       "「反馈」：issue 链接、最多一个群号、叫人附上 /法庭 体检 的结果")
-docs = {"metadata.yaml": META_TXT, "CHANGELOG.md": CHANGELOG, ".gitattributes": read(".gitattributes"), "tests/test_docs.py": read("tests/test_docs.py")}
+OLDER = read("docs/CHANGELOG_更早.md")
+docs = {"metadata.yaml": META_TXT, "CHANGELOG.md": CHANGELOG, "docs/CHANGELOG_更早.md": OLDER, ".gitattributes": read(".gitattributes"),
+        "tests/test_docs.py": read("tests/test_docs.py")}
 for p in sorted((ROOT / ".astrbot-plugin" / "i18n").glob("*.json")):
     docs[f".astrbot-plugin/i18n/{p.name}"] = p.read_text(encoding="utf-8-sig")
 check(not [f for f, t in docs.items() if LONG.search(t)], "metadata、CHANGELOG、i18n、.gitattributes、这个文件里都没有 6 位以上的数字",
       [f for f, t in docs.items() if LONG.search(t)])
-urls = re.findall(r"https?://[^\s)>\]」，。；`]+", README + CHANGELOG + META_TXT)
+urls = re.findall(r"https?://[^\s)>\]」，。；`]+", README + CHANGELOG + META_TXT + DOC + OLDER)
 check(urls and all(u.startswith(AUTHOR_GH + "/") or u == AUTHOR_GH for u in urls), "外链只有作者自己的 GitHub",
       [u for u in urls if not u.startswith(AUTHOR_GH)][:5])
-check(not re.search(r"!\[[^\]]*\]\((?!https?://)", README), "没有相对路径的图（WebUI 读本地 README，相对路径的图显示不出来）")
+check(not re.search(r"!\[[^\]]*\]\((?!https?://)", README + DOC), "没有相对路径的图（WebUI 读本地 README，相对路径的图显示不出来）")
+check(not re.search(r"\]\((?!https?://|#)[^)]+\)", README + DOC), "没有相对路径的链接（docs/ 不进下载包、WebUI 里看不到；一律写完整的 GitHub 地址）",
+      re.findall(r"\]\((?!https?://|#)[^)]+\)", README + DOC)[:3])
 
 # ═════════ F CHANGELOG ═════════
-print("\n[F CHANGELOG 第一节]")
+print("\n[F CHANGELOG：最近 3 个版本、第一节]")
 parts = re.split(r"(?m)^## ", CHANGELOG)
 top = parts[1] if len(parts) > 1 else ""
+vers = re.findall(r"(?m)^## (v\d+\.\d+\.\d+)", CHANGELOG)
+oldv = re.findall(r"(?m)^## (v\d+\.\d+\.\d+)", OLDER)
+check(len(vers) <= 3 and CHANGELOG.rstrip().splitlines()[-1].endswith(f"{AUTHOR_GH}/{REPO}/blob/main/docs/CHANGELOG_更早.md"),
+      f"CHANGELOG 只留最近 3 个版本（{len(vers)} 个），末尾一行完整地址指向 docs/CHANGELOG_更早.md（十.5）", vers)
+check(OLDER.startswith("# 更新日志（更早的版本）") and "v0.1.0" in oldv and "v0.4.0" in oldv and not set(vers) & set(oldv),
+      "更早的版本都在 docs/CHANGELOG_更早.md（不重复）", (vers, oldv))
+check(all(w in top for w in ("面板改版", "「体检」「花费」「哪里不对」三个页签没了", "体检明细", "花了多少", "还要调别的", "显示高级项", "价格"))
+      if top.startswith("v0.5") else True,
+      "v0.5.0 的升级须知写清（十.8）：面板改版（三个页签没了、在哪看）、「显示全部分组」换成「还要调别的」、哪些项不在配置页显示了", top[:300])
 # v0.4.1：「新手 / 体检 / 面板 / 隐私 / 花费 / AstrBot 4.30 / 修了 / 测试 各块都在、修了带 15 个以上差距编号」是 v0.4.0（九个插件统一改造的
 #   那一版）那一节的规矩（以前第一节就是它，写死在这里）；之后的小版本照统一做法七.2「没有的块不写」：第一节只查
 #   一句话 → **升级须知**（默认行为变了的、要你动手的）→ 各块、最后有「测试」，写了「修了」的带差距编号；各块的老规矩改查 v0.4.0 那一节
-big = next((p for p in parts[1:] if p.startswith("v0.4.0（")), "")
+big = next((p for p in re.split(r"(?m)^## ", OLDER)[1:] if p.startswith("v0.4.0（")), "")
 i_one, i_up = top.find("一句话："), top.find("**升级须知**")
 i_def, i_do, i_test = top.find("**默认行为变了的**"), top.find("**要你动手的**"), top.find("- **测试**")
 top_fix = top.split("**修了**", 1)[1] if "**修了**" in top else ""
@@ -310,7 +374,7 @@ check(0 < b_one < b_up < b_first and b_up < b_def < b_first and b_up < b_do < b_
 fixed = big.split("**修了**", 1)[1] if "**修了**" in big else ""
 fids = set(re.findall(r"court-(?:\d{2}|C\d)", fixed))
 check(len(fids) >= 15 and all(re.fullmatch(r"court-(?:\d{2}|C\d)", x) for x in fids), "v0.4.0 的「修了」带差距编号（court-NN / court-CN）", sorted(fids))
-check(not re.search(r"\d{5,}", CHANGELOG), "CHANGELOG 里没有 5 位以上的数字（不贴号码）")
+check(not re.search(r"\d{5,}", CHANGELOG + OLDER), "CHANGELOG（连同更早的那份）里没有 5 位以上的数字（不贴号码）")
 
 # ═════════ G i18n ═════════
 print("\n[G i18n]")
@@ -353,16 +417,22 @@ check(str(em.get("display_name") or "").startswith("FatFish") and em.get("short_
       and not CJK.search(str(em.get("display_name")) + str(em.get("short_desc")) + str(em.get("desc"))),
       "en-US 的 metadata：display_name「FatFish · …」、short_desc、desc 都在，是英文", em)
 ec = ((en or {}).get("config") or {}) if isinstance(en, dict) else {}
-want_cfg = {}
+want_cfg = {"court": {"enabled", "show_advanced"}}  # 总开关组：收进「还要调别的」以前就翻好的两项留着
 for g, k, _ in common:
     want_cfg.setdefault(g, set()).add(k)
-got_cfg = {g: {k for k, v in (ec.get(g) or {}).items() if isinstance(v, dict)} for g in ec}
+grp_ec = {g: v for g, v in ec.items() if g in GROUP}
+got_cfg = {g: {k for k, v in (grp_ec.get(g) or {}).items() if isinstance(v, dict)} for g in grp_ec}
 items_ok = all(isinstance(v, dict) and v.get("description") and v.get("hint") and set(v) <= {"description", "hint", "labels", "subtitles"}
-               for g in ec for v in (ec.get(g) or {}).values() if isinstance(v, dict))
+               for g in grp_ec for v in (grp_ec.get(g) or {}).values() if isinstance(v, dict))
+ess = ec.get("show_section") or {}
 check(got_cfg == want_cfg and items_ok and all((ec.get(g) or {}).get("description") for g in want_cfg)
-      and (ec.get("court") or {}).get("hint"),
-      "en-US 的 config 正好是默认露出来的那几项 + 各组的 show_advanced（高级项先不翻），每项都有 description 和 hint，分组有 description",
-      (got_cfg, want_cfg))
+      and (ec.get("fixup") or {}).get("hint") and not (ec.get("court") or {}).get("hint")
+      and set(ec) == set(want_cfg) | {"show_section"} and ess.get("description") and ess.get("hint")
+      and len(ess.get("labels") or []) == len(SCHEMA["show_section"]["options"]),
+      "en-US 的 config 正好是默认露出来的那几项 + 各组的 show_advanced + 「还要调别的」（labels 跟 options 一样多）+ 总开关组那两项"
+      "（高级项先不翻）；每项都有 description 和 hint", (got_cfg, want_cfg, sorted(ec)))
+check("First time" in str((ec.get("block") or {}).get("enabled", {}).get("hint", "")) and "First time" not in str((ec.get("fixup") or {}).get("hint", "")),
+      "en-US：「第一次用」那句跟着挪到默认露出的第一项「开启拉黑庭」（十一.7）", (ec.get("block") or {}).get("enabled"))
 
 # ═════════ H 发版材料 ═════════
 print("\n[H .gitattributes、CI]")

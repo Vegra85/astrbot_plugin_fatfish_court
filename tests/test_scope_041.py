@@ -514,8 +514,10 @@ if MAIN is not None:
 # ═══════════════ ④ 文档 / 文件 ═══════════════
 print("\n[④ 文档 / 文件]")
 readme = (d / "README.md").read_text(encoding="utf-8")
-check("教训的三种范围" in readme and "| 事（默认） |" in readme and "| 人 |" in readme and "| 群 |" in readme and "附属人" in readme,
-      "README 教训那节写了三种范围和附属人")
+# v0.5.0（统一做法十.5）：README 只留上手和常见问题，「它具体做什么」挪到 docs/详细说明.md
+doc = (d / "docs" / "详细说明.md").read_text(encoding="utf-8")
+check("教训的三种范围" in doc and "| 事（默认） |" in doc and "| 人 |" in doc and "| 群 |" in doc and "附属人" in doc,
+      "docs/详细说明.md 教训那节写了三种范围和附属人")
 cl = (d / "CHANGELOG.md").read_text(encoding="utf-8")
 # v0.4.2：第一节不一定是 v0.4.1 了（统一做法六.5：别写死第一节）→ 找 v0.4.1 那一节
 sec041 = next((p_ for p_ in cl.split("\n## ")[1:] if p_.startswith("v0.4.1（2026-11-27）")), "")

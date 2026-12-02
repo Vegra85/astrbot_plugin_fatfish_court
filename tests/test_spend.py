@@ -107,7 +107,8 @@ t5 = S4.take("法官", daily_max=100, now=T + 4)[0]
 check(t5 is not None, "连着失败 4 次还不熔断")
 tripped = S4.fail(t5, why="RuntimeError", now=T + 4)
 t6, w6, s6 = S4.take("法官", daily_max=100, now=T + 5)
-check(tripped and t6 is None and "熔断" in w6 and s6, "同一个用途连着失败 5 次 → 熔断 10 分钟（不给票、原因写熔断；今天第一次说）", w6)
+check(tripped and t6 is None and "先停 10 分钟" in w6 and "熔断" not in w6 and s6,
+      "同一个用途连着失败 5 次 → 先停 10 分钟（不给票、原因写清楚；今天第一次说；给人看的字不用「熔断」）", w6)
 check(S4.take("法官", daily_max=100, now=T + 6)[2] is False, "熔断中再问：照样不给，不再说")
 tc = S4.take("核对", daily_max=100, now=T + 6)[0]
 check(tc is not None, "每个用途分开熔断：法官熔断了，核对照常")
@@ -164,8 +165,8 @@ big.fail(big.take("法官", daily_max=60, now=T)[0], why="TimeoutError", now=T)
 for i in range(4):
     big.fail(big.take("法官", daily_max=60, now=T + 1 + i)[0], why="TimeoutError", now=T + 1 + i)
 ln = big.line(("法官", "试判"), {"法官": 60}, now=T + 10)
-check("法官 1 次（上限 60）" in ln and "token" in ln and "缓存" in ln and "失败 5 次" in ln and "熔断中：法官" in ln and not LONG.search(ln),
-      "状态那一行：次数 / 上限、约多少 token（缓存几成）、失败几次（不扣次数）、熔断到几点 —— 没有 5 位以上的数", ln)
+check("法官 1 次（上限 60）" in ln and "token" in ln and "缓存" in ln and "失败 5 次" in ln and "连续失败先停着：法官" in ln and not LONG.search(ln),
+      "状态那一行：次数 / 上限、约多少 token（缓存几成）、失败几次（不扣次数）、连续失败停到几点 —— 没有 5 位以上的数", ln)
 check(sp.Spend(None).line(("试判",), {}, now=T) == "花费（今天）：还没额外调模型", "没调过：「还没额外调模型」")
 v = big.view({"法官": {"limit": 60, "model": "", "chat_model": True}}, prices={"miss": 0.15, "hit": 0.003, "out": 0.6}, now=T + 10)
 row = (v.get("uses") or [{}])[0]
@@ -571,7 +572,7 @@ async def main_tests():
     except MAIN.SpendStop as e:
         stopped = e.why
     brk = [x for x in fa.LOG.lines[n0:] if "连着失败" in x]
-    check("熔断" in stopped and len(ctx6.calls) == 5 and s6.spend.today("法官")["fail"] == 5 and s6.spend.today("法官")["calls"] == 0,
+    check("先停" in stopped and len(ctx6.calls) == 5 and s6.spend.today("法官")["fail"] == 5 and s6.spend.today("法官")["calls"] == 0,
           "法官连着失败 5 次 → 熔断 10 分钟：第 6 次不调模型、直接没判成；5 次失败都没扣名额", stopped)
     check(len(brk) == 1 and brk[0].startswith("[法庭]") and not any("出错" in x for x in brk) and not LONG.search(brk[0]),
           "熔断那一下：日志说一次（不带「出错」，e2e 把带 [法庭] / [纠错] 又带「出错」的行当报错）", brk)

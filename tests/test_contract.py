@@ -4,13 +4,14 @@
 查：① 键只增不减：冻结的 v0.3.2 键表（76 项）+ v0.4.0 加的（court.debug_raw、价格三项、重写 / 法官的每日上限、
    批 5 的冷却过几天 / 每人每小时 / 到上限以后 / 群主群管理员 / 不立案的群 / 门口全拦 / 自称的称呼、批 6 的卡片 / 群里提示、
    批 7 的试审 / 试判每天最多调几次法官）一个不少、组和类型都没变，
-   最外层还是那 5 组；
-② 每一项都归了「常用 / 高级」（以后新加的键：放进已有的组、挂上那一组的 show_advanced、让代码读到，再补进下面的分类表）；
-③ 新手默认能看到的正好是那 6 项（≤ 8，跟 _fishkit/contract_check.py 同一套算法）、‼️ 两处（≤ 3）、obvious_hint 都配了 hint、
-   每个 condition 的键在同一层（或「同组键.子键」往下）找得到；打开对应的「显示高级项」每个高级项都看得到；
+   最外层还是那 5 组，v0.5.0 只多了一个「还要调别的」下拉框 show_section（统一做法十.3）；
+② 每一项都归了「常用 / 高级 / 不在配置页显示」（以后新加的键：放进已有的组、挂上那一组的 show_advanced、让代码读到，再补进下面的分类表）；
+③ 新手默认能看到的正好是那 5 项（≤ 8，跟 _fishkit/contract_check.py 同一套算法；v0.5.0 起「开启 鱼力max · 法庭」收进「还要调别的」）、
+   ‼️ 两处（≤ 3）、obvious_hint 都配了 hint、每个 condition 的键在同一层（或「同组键.子键」往下）找得到；
+   纠错庭、拉黑庭打开组里的「显示高级项」、「还要调别的」选哪块，对应的高级项都看得到；价格三项和老的「显示全部分组」invisible；
 ④ 写法：10 种 type、default 类型对得上、options / labels / subtitles、不叫 hint、hint ≤ 120 字、描述和 hint 里不写版本号；
 ⑤ 代码读的键 ↔ schema：schema 里除 show_advanced 以外的每个键 main.py 都读到（_c / _on / _bf / _bon / _blist / _list / .get(键)），
-   反过来代码读的键 schema 里都有；show_advanced 只管显示、代码不读；
+   反过来代码读的键 schema 里都有；show_advanced、show_section 只管显示、代码不读；
 ⑥ 默认值：schema == 代码兜底（main.py 里 _c / _bf / .get 的第二个参数、truthy / mode 的默认；FLOW_DEFAULTS、block_store / block_log /
    court / lessons / verify 的 DEFAULTS），空配置和填满默认值的配置跑出来一样；
 ⑦ 安全范围（main.CLAMP）：每个数值项都有、默认值在里面、e2e 用的小值在里面；core / main 里 max(N, …) 的下限、min(N, …) 的上限
@@ -102,20 +103,26 @@ ADDED_040 = {
     "block.dryrun_daily": "int", "block.selftest_daily": "int",
 }
 GROUPS = ("court", "fixup", "block", "guard", "appeal")
-# 新手默认能看到的（统一做法二.4 法庭那一行）
+# v0.5.0：最外层多了「还要调别的」下拉框（十.3）；十一.7（12-02）：拉黑庭排到最前（「第一次用」挂在默认露出的第一项「开启拉黑庭」上，
+#   要填的「通知谁」「法官用哪个模型」就在它下面），「还要调别的」紧跟两个默认露出的组，总开关组挪到下拉框后面（选了就出现在下拉框正下方）
+#   —— 只调顺序：键没改名、没挪组
+TOP = ("block", "fixup", "show_section", "court", "guard", "appeal")
+# 新手默认能看到的（统一做法二.4 法庭那一行；十.3 起「开启 鱼力max · 法庭」收进「还要调别的」→「总开关和排障」）
 COMMON = (
-    "court.enabled",
-    "fixup.enabled",
-    "fixup.judge_provider_id",
     "block.enabled",
     "block.judge_provider_id",
     "block.notify_to",
+    "fixup.enabled",
+    "fixup.judge_provider_id",
 )
-# 「显示高级项」开关：court 的管「冒充核对」「申诉」两组和 court 自己的排障项，fixup / block 的各管自己组里的细项
-TOGGLES = ("court.show_advanced", "fixup.show_advanced", "block.show_advanced")
-# 收进「显示高级项」的（以后新加的键补在这里）
+# 「显示高级项」开关：fixup / block 的各管自己组里的细项（总开关组、冒充核对、申诉整组收在最外层「还要调别的」里）
+TOGGLES = ("fixup.show_advanced", "block.show_advanced")
+SECTIONS = {"court": "总开关和排障", "guard": "冒充核对", "appeal": "申诉"}  # 「还要调别的」的选项 → labels
+# 不在配置页显示的（invisible，键留着、值照样生效）：价格三项、老的「显示全部分组和高级项」
+HIDDEN = ("court.price_miss", "court.price_hit", "court.price_out", "court.show_advanced")
+# 收进「显示高级项」/「还要调别的」的（以后新加的键补在这里）
 ADVANCED = (
-    "court.debug_raw", "court.price_miss", "court.price_hit", "court.price_out",
+    "court.enabled", "court.debug_raw",
     # 纠错庭
     "fixup.group", "fixup.court_enable", "fixup.check", "fixup.judge_timeout_sec", "fixup.wait_sec",
     "fixup.status_min", "fixup.judge_daily_max", "fixup.judge_hourly_per_user", "fixup.web_check",
@@ -145,9 +152,9 @@ ADVANCED = (
 
 
 def toggle_of(path):
-    """这个高级项由哪个「显示高级项」打开"""
+    """这个高级项由哪个开关打开：fixup / block →「组.show_advanced」；总开关组、冒充核对、申诉 →「show_section=组」"""
     g = path.split(".")[0]
-    return f"{g}.show_advanced" if g in ("fixup", "block") else "court.show_advanced"
+    return f"{g}.show_advanced" if g in ("fixup", "block") else f"show_section={g}"
 
 
 def flat(sch):
@@ -165,7 +172,7 @@ check(not lost, "v0.3.2 的 76 项 + v0.4.0 加的（debug_raw、价格、重写
       lost)
 retyped = [(p, t, ITEMS[p].get("type")) for p, t in {**FROZEN_032, **ADDED_040}.items() if p in ITEMS and ITEMS[p].get("type") != t]
 check(not retyped, "这些项的类型也没变（要换类型就新加一个键、老键留着）", retyped)
-check(tuple(SCHEMA) == GROUPS, "最外层还是那 5 组（court / fixup / block / guard / appeal），没加最外层的键", list(SCHEMA))
+check(tuple(SCHEMA) == TOP, "最外层还是那 5 组（court / fixup / block / guard / appeal），只多了「还要调别的」下拉框 show_section", list(SCHEMA))
 check(
     all(isinstance(SCHEMA[g], dict) and SCHEMA[g].get("type") == "object" and isinstance(SCHEMA[g].get("items"), dict) for g in GROUPS),
     "最外层每一项都是带 items 的组",
@@ -175,15 +182,17 @@ check(not nested, "组里没有再套组（这个文件按两层查）", nested)
 
 # ═══════════════ 2 分类 ═══════════════
 print("\n[2 每一项都归了「常用 / 高级」]")
-cls = list(COMMON) + list(TOGGLES) + list(ADVANCED)
+cls = list(COMMON) + list(TOGGLES) + list(ADVANCED) + list(HIDDEN)
 dup = sorted({p for p in cls if cls.count(p) > 1})
 check(not dup, "分类表里没有重复的", dup)
 unclassified = sorted(set(ITEMS) - set(cls))
 check(not unclassified, "schema 里每一项都归了类（新加的键补进 test_contract.py 的 COMMON / ADVANCED）", unclassified)
 ghost = sorted(set(cls) - set(ITEMS))
 check(not ghost, "分类表里的每一项 schema 里都有", ghost)
-check(len(COMMON) == 6 and len(TOGGLES) == 3 and len(ITEMS) == len(cls), "常用 6 项 + 3 个「显示高级项」+ 其余都是高级项",
-      (len(COMMON), len(TOGGLES), len(ADVANCED), len(ITEMS)))
+check(len(COMMON) == 5 and len(TOGGLES) == 2 and len(HIDDEN) == 4 and len(ITEMS) == len(cls),
+      "常用 5 项 + 2 个「显示高级项」+ 4 项不在配置页显示 + 其余都是高级项", (len(COMMON), len(TOGGLES), len(ADVANCED), len(ITEMS)))
+check(all(ITEMS[p].get("invisible") is True for p in HIDDEN) and not [p for p, v in ITEMS.items() if v.get("invisible") and p not in HIDDEN],
+      "价格三项、老的「显示全部分组和高级项」invisible（十.3：键留着、改过的照样生效），别的项都还看得见")
 
 # ═══════════════ 3 新手默认能看到的 ═══════════════
 print("\n[3 新手默认能看到的（跟 _fishkit/contract_check.py 同一套算法）]")
@@ -247,7 +256,7 @@ def contract_walk(schema):
                 obvious.append(p)
             if v.get("type") == "object":
                 walk(v.get("items") or {}, p + ".", vis)
-            elif vis and k != "show_advanced":
+            elif vis and k not in ("show_advanced", "show_section"):
                 shown.append(p)
 
     walk(schema, "", True)
@@ -289,7 +298,7 @@ def visible_with(values, toggles=False):
                     vis = False
             if v.get("type") == "object":
                 walk(v.get("items") or {}, (vals or {}).get(k) or {}, p + ".", vis)
-            elif vis and (toggles or k != "show_advanced"):
+            elif vis and (toggles or k not in ("show_advanced", "show_section")):
                 shown.add(p)
 
     walk(SCHEMA, values, "", True)
@@ -297,52 +306,74 @@ def visible_with(values, toggles=False):
 
 
 def with_on(*paths):
+    """默认值上打开几个开关：「组.show_advanced」= True；「show_section=组」= 下拉框选那一组"""
     vals = json.loads(json.dumps(defaults_of(SCHEMA)))
     for p in paths:
+        if p.startswith("show_section="):
+            vals["show_section"] = p.split("=", 1)[1]
+            continue
         g, k = p.split(".", 1)
         vals[g][k] = True
     return vals
 
 
 SHOWN, OBVIOUS, BADCOND = contract_walk(SCHEMA)
-check(SHOWN == list(COMMON), "新手默认能看到的正好是那 6 项（按 schema 里的顺序）", SHOWN)
+check(SHOWN == list(COMMON), "新手默认能看到的正好是那 5 项（按 schema 里的顺序）", SHOWN)
 check(len(SHOWN) <= 8, "默认能看到的 ≤ 8 项（不算 show_advanced）", len(SHOWN))
 check(not BADCOND, "每个 condition 的键都在同一层（或「同组键.子键」往下）找得到（找不到 = 永远不显示）", BADCOND)
-check(OBVIOUS == ["court", "block.notify_to"] and len(OBVIOUS) <= 3,
-      "‼️ 只两处：court 组的「第一次用」+「通知谁」（默认能看到的里合计 ≤ 3）", OBVIOUS)
+check(OBVIOUS == ["block.enabled", "block.notify_to"] and len(OBVIOUS) <= 3,
+      "‼️ 只两处：默认露出的第一项「开启拉黑庭」上的「第一次用」+「通知谁」（默认能看到的里合计 ≤ 3；十一.7：第一次用挂在默认露出的第一项上）",
+      OBVIOUS)
 oh_nohint = [p for p, v in [*((g, SCHEMA[g]) for g in SCHEMA), *ITEMS.items()] if v.get("obvious_hint") and not v.get("hint")]
 check(not oh_nohint, "obvious_hint 都配了 hint（没有 hint 就什么都不显示）", oh_nohint)
-ch = SCHEMA["court"].get("hint") or ""
-check(ch.startswith("第一次用") and "通知谁" in ch and "法官" in ch and "/法庭 体检" in ch,
-      "court 组的提示：第一次用 → 填「通知谁」、选法官模型、发 /法庭 体检", ch)
+ch = ITEMS["block.enabled"].get("hint") or ""
+check(ch.startswith("拉黑庭的开关") and "第一次用" in ch and "通知谁" in ch and "法官" in ch and "管理员 ID" in ch and "/法庭 体检" in ch
+      and not SCHEMA["court"].get("obvious_hint") and not SCHEMA["fixup"].get("obvious_hint") and "第一次用" not in SCHEMA["fixup"].get("hint", ""),
+      "默认露出的第一项「开启拉黑庭」的提示：先说这一项管什么，再写第一次用 → 填「通知谁」、选法官模型、管理员 ID 加上自己、发 /法庭 体检"
+      "（纠错庭那一组不再挂「第一次用」：那几项都在拉黑庭里）", ch)
 check(ITEMS["block.notify_to"].get("hint", "").startswith("最该填的一项：你的 QQ 号"), "「通知谁」：最该填的一项（你的 QQ 号）",
       ITEMS["block.notify_to"].get("hint"))
-check(visible_with(defaults_of(SCHEMA)) == set(COMMON), "照 WebUI 按实际值算（全是默认值）：也是那 6 项")
+check(visible_with(defaults_of(SCHEMA)) == set(COMMON), "照 WebUI 按实际值算（全是默认值）：也是那 5 项")
 vis_t = visible_with(defaults_of(SCHEMA), toggles=True)
-check(set(TOGGLES) <= vis_t, "3 个「显示高级项」开关默认就看得到（不然没法打开）", sorted(set(TOGGLES) - vis_t))
-for tg in TOGGLES:
+check(set(TOGGLES) <= vis_t and "show_section" in vis_t, "2 个「显示高级项」开关、「还要调别的」下拉框默认就看得到（不然没法打开）",
+      sorted(set(TOGGLES) - vis_t))
+for tg in list(TOGGLES) + [f"show_section={g}" for g in SECTIONS]:
     want = set(COMMON) | {p for p in ADVANCED if toggle_of(p) == tg}
     got = visible_with(with_on(tg))
     check(got == want, f"只打开「{tg}」：多出来的正好是它管的那些项", (sorted(got - want), sorted(want - got)))
-check(visible_with(with_on(*TOGGLES)) == set(COMMON) | set(ADVANCED), "三个都打开：每一项都看得到（没有永远藏着的项）",
-      sorted((set(COMMON) | set(ADVANCED)) - visible_with(with_on(*TOGGLES))))
+seen = set()
+for g in SECTIONS:
+    seen |= visible_with(with_on(*TOGGLES, f"show_section={g}"))
+check(seen == set(COMMON) | set(ADVANCED), "两个「显示高级项」都打开、「还要调别的」挨个选一遍：每个高级项都看得到（只有 invisible 的几项永远藏着）",
+      sorted((set(COMMON) | set(ADVANCED)) - seen))
 hidden_adv = [p for p in ADVANCED if p in visible_with(defaults_of(SCHEMA))]
 check(not hidden_adv, "高级项默认都收起来了", hidden_adv)
-for g in ("guard", "appeal"):
+for g in SECTIONS:
     sec = SCHEMA[g]
-    check(sec.get("condition") == {"court.show_advanced": True} and sec.get("collapsed") is True,
-          f"「{g}」整组是高级项：组上写 condition court.show_advanced + collapsed（4.30 上折起来，4.29.4 只是不折）",
+    check(sec.get("condition") == {"show_section": g} and "collapsed" not in sec,
+          f"「{g}」整组是高级项：组上写 condition show_section=「{g}」、不再 collapsed（选了就该直接摊开，十.3）",
           (sec.get("condition"), sec.get("collapsed")))
 coll = [p for p, v in [*((g, SCHEMA[g]) for g in SCHEMA), *ITEMS.items()] if v.get("collapsed")]
-check(sorted(coll) == ["appeal", "guard"], "collapsed 只给 guard / appeal（fixup、block 里有默认露出的项，不折）", coll)
+check(not coll, "不再用 collapsed（4.29.4 上本来就不折；现在靠「还要调别的」一次只摊开一块）", coll)
+ss = SCHEMA["show_section"]
+check(ss.get("type") == "string" and ss.get("default") == "none" and ss.get("options") == ["none", *SECTIONS]
+      and ss.get("labels") == ["不调", *SECTIONS.values()] and ss.get("description") == "还要调别的"
+      and ss.get("hint") == "选哪块就只显示哪块；不调 = 收起来，改过的照样生效。" and "condition" not in ss,
+      "「还要调别的」（show_section，十.3）：string、默认 none、options 第一个是 none、labels「不调 / 总开关和排障 / 冒充核对 / 申诉」", ss)
+check(list(SCHEMA).index("show_section") == max(list(SCHEMA).index("block"), list(SCHEMA).index("fixup")) + 1
+      and min(list(SCHEMA).index(g) for g in SECTIONS) > list(SCHEMA).index("show_section"),
+      "「还要调别的」排在默认露出的两组（拉黑庭、纠错庭）后面，收起来的三组排在它后面（选了就出现在下拉框正下方）")
+check(not ITEMS["court.enabled"].get("condition") and not ITEMS["court.debug_raw"].get("condition")
+      and "关掉插件卡片右上的开关" in ITEMS["court.enabled"].get("hint", ""),
+      "总开关组整组收进「还要调别的」：里面的项不再挂老的 show_advanced（不然选了也看不到）；「开启」的提示写了也能关掉插件卡片右上的开关")
 for tg in TOGGLES:
     v = ITEMS[tg]
     check(v.get("type") == "bool" and v.get("default") is False and "关着只是收起来" in (v.get("hint") or "")
           and "condition" not in v,
           f"{tg}：bool、默认关、提示「关着只是收起来」、自己不挂 condition", v)
-check(ITEMS["court.show_advanced"].get("description") == "显示全部分组和高级项"
-      and ITEMS["fixup.show_advanced"].get("description") == ITEMS["block.show_advanced"].get("description") == "显示这一组的高级项",
-      "开关的说明：court 的「显示全部分组和高级项」，fixup / block 的「显示这一组的高级项」")
+check(ITEMS["court.show_advanced"].get("invisible") is True
+      and ITEMS["fixup.show_advanced"].get("description") == ITEMS["block.show_advanced"].get("description") == "显示高级项",
+      "开关的说明统一叫「显示高级项」（十.3）；老的 court「显示全部分组和高级项」invisible（键留着）")
 for g in ("fixup", "block"):
     ks = list(SCHEMA[g]["items"])
     i = ks.index("show_advanced")
@@ -380,7 +411,7 @@ bads = [p for p, v in ITEMS.items() if "slider" in v and not (
     and all(isinstance(v["slider"].get(x), (int, float)) for x in ("min", "max"))
     and v["slider"]["min"] <= v["default"] <= v["slider"]["max"])]
 check(not bads, "slider 只用在数上、写了 min / max、默认值在里面", bads)
-check("hint" not in ITEMS and not any(k == "hint" for g in SCHEMA for k in SCHEMA[g]["items"]),
+check("hint" not in ITEMS and "hint" not in SCHEMA and not any(k == "hint" for g in GROUPS for k in SCHEMA[g]["items"]),
       "没有叫 hint 的配置项（WebUI 会把它当提示藏掉）")
 long_h = [(p, len(v.get("hint") or "")) for p, v in nodes if len(v.get("hint") or "") > 120]
 check(not long_h, "提示都在 120 字以内（细节写 README）", long_h)
@@ -471,10 +502,13 @@ check(not unread, "schema 里除 show_advanced 以外的每一项 main.py 都读
 unknown = sorted({(p, ln) for p, _, ln in READS if p not in ITEMS})
 check(not unknown, "main.py 读的每一项 schema 里都有（没有的 = 用户改不了、永远是代码兜底）", unknown)
 sa_read = sorted({ln for p, _, ln in READS if p.endswith(".show_advanced")})
-check(not sa_read, "show_advanced 只管配置页显示什么，代码不读（「关着只是收起来：改过的照样生效」）", sa_read)
+check(not sa_read and not re.search(r"[\"']show_section[\"']", MAIN_SRC),  # 代码里不拿它当键读（说明文字里提到它不算）
+      "show_advanced、show_section 只管配置页显示什么，代码不读（「关着只是收起来：改过的照样生效」）", sa_read)
 core_cfg = [p.name for p in sorted((d / "core").glob("*.py"))
-            if re.search(r"self\.config\b|\bSub\(|_conf_schema", p.read_text(encoding="utf-8"))]
-check(not core_cfg, "core/ 不直接读插件配置（都由 main.py 的 _refresh_cfg 交给它们），这个测试只查 main.py 就够", core_cfg)
+            if re.search(r"self\.config\b|\bSub\(", p.read_text(encoding="utf-8"))
+            or (p.name != "checkup.py" and "_conf_schema" in p.read_text(encoding="utf-8"))]
+check(not core_cfg, "core/ 不直接读插件配置（都由 main.py 的 _refresh_cfg 交给它们），这个测试只查 main.py 就够；"
+      "core/checkup.py 只读配置表（_conf_schema.json：配置项的中文名、去哪改），不读配的值", core_cfg)
 
 
 # ═══════════════ 6 默认值：schema == 代码兜底 ═══════════════

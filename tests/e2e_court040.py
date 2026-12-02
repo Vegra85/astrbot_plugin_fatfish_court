@@ -14,9 +14,14 @@ AstrBot 的时区配成 Asia/Tokyo（跟机器的 UTC、AstrBot 默认的北京�
   9 门口放行：被挡的人的加群申请、撤回通知到得了后面的插件；他戳机器人照旧拦；他的群消息照旧谁都看不到（开着群聊上下文）
   10 清掉 vs 撤销：既永久不理又冷却过的人「/法庭 清掉」→ 还是永久不理、他没收到「解除了」；
      「冷却过」过期（block.json 里改成 61 天前）→ 重启后再被立案走一审
-  11 熔断：法官连着报错 5 次 → 熔断；之后立案不调法官、一审直接放过（不再占位等法官）；面板花费页看得到次数、token、失败、熔断
+  11 连续失败先停（以前叫熔断）：法官连着报错 5 次 → 先停 10 分钟；之后立案不调法官、一审直接放过（不再占位等法官）；
+     面板花费页看得到次数、token、失败、停到几点
   12 重启：今天的花费计数还在；当天开庭到上限以后再立案 → 不立案、不冷却、照常回他、管理员只收到一次提醒
-  13 面板：doctor / spend 接口；撤销先预览 + 确认码，带码才执行；打开「显示完整号码」那一下记一行不带号码的日志
+  13 面板：从 AstrBot 的面板地址拿得到 index.html 和同目录的 fishkit_panel.js（共用的面板外壳）；doctor（headline、peers）/
+     spend（brief、四列 rows）接口；撤销先预览 + 确认码，带码才执行；打开「显示完整号码」那一下记一行不带号码的日志
+  14 面板操控（统一做法十一）：面板改配置（set_conf）以后插件没重载（开机那一行没再出现、这个实例的加载时间没变）、配置文件和 WebUI 读配置的
+     接口拿到的都是新值、撤销改回去；「这一阵」所有群先不立案：设了回话请求里真的没有立案工具、/法庭 第一行下面写着、重载插件以后还在、
+     撤销以后立案工具回来了；体检每一条有 ref 的都带「去改」
   最后：开机日志只有问题行；隐私守护（面板 state / doctor / spend 默认那一份、本插件打的日志、群里的指令回复）；没有报错堆栈
 用法：python tests/e2e_court040.py [插件目录 默认上一层] [--keep] [--alone（照收：这个文件本来就不装兄弟插件）]
 """
@@ -171,11 +176,12 @@ async def main():
         print("\n[1 /法庭 体检：谁能看、群里最多 6 条、没有号码、同一个群 30 秒只回一次]")
         out, _ = await T(G1, ADMIN, "/法庭 体检", at_bot=False)
         rep = out[-1] if out else ""
-        probs = [ln for ln in rep.splitlines() if ln.startswith("【错误】") or ln.startswith("【警告】")]
+        probs = [ln for ln in rep.splitlines() if ln.startswith("【要处理】") or ln.startswith("【建议】")]
         check(
-            "体检（AstrBot" in rep and len(probs) <= 6 and "群里只列全局的和这个群的" in rep
-            and not privacy_hits(rep, NUMS, PNAMES, GROUPS),
-            f"AstrBot 管理员在群里发「/法庭 体检」→ 回了（{len(probs)} 条问题，最多 6 条）、只列全局和本群的、没有号码和名字",
+            "体检（AstrBot" in rep and len(probs) <= 6 and rep.rstrip().splitlines()[-2:] == ["只读，没改任何设置；要改的请 AstrBot 管理员在 WebUI 里改。", "面板：WebUI 左侧「扩展功能」→「法庭面板」（最上面点开「体检明细」）"]
+            and len([ln for ln in rep.splitlines() if ln.startswith("【提示】")]) <= 2 and not privacy_hits(rep, NUMS, PNAMES, GROUPS),
+            f"AstrBot 管理员在群里发「/法庭 体检」→ 回了（{len(probs)} 条问题，最多 6 条；再加最多 2 条提示，最后一行写面板在哪）、"
+            "只列全局和本群的、没有号码和名字",
             (rep[:700], privacy_hits(rep, NUMS, PNAMES, GROUPS)),
         )
         nc = len(chat_calls)
@@ -183,7 +189,7 @@ async def main():
         check(out == [DENY] and len(chat_calls) == nc, "名片叫「群主」的普通群友发「/法庭 体检」→ 被拒（只认 QQ 给的群身份）", out)
         out, _ = await T(G2, O, "/法庭 体检", at_bot=False)
         rep2 = out[-1] if out else ""
-        probs2 = [ln for ln in rep2.splitlines() if ln.startswith("【错误】") or ln.startswith("【警告】")]
+        probs2 = [ln for ln in rep2.splitlines() if ln.startswith("【要处理】") or ln.startswith("【建议】")]
         check(
             "体检（AstrBot" in rep2 and len(probs2) <= 6 and not privacy_hits(rep2, NUMS, PNAMES, GROUPS),
             "QQ 给的身份是群主（sender.role=owner，不是 AstrBot 管理员）→ 在本群能看",
@@ -466,7 +472,7 @@ async def main():
         await wait_for(lambda: case_of(F, lambda c: c.get("state") in ("冷却中", "结案")), 20)
 
         # ═════════ 11 熔断 ═════════
-        print("\n[11 法官连着报错 5 次 → 熔断；之后立案不调法官、一审直接放过]")
+        print("\n[11 法官连着报错 5 次 → 先停 10 分钟；之后立案不调法官、一审直接放过]")
         JUDGE["fail"] = True
         tripped = False
         for _ in range(7):
@@ -485,8 +491,8 @@ async def main():
 
             await wait_for(closed, 15)
         tripped = tripped or "「法官」连着失败" in bot.log_text()
-        check(tripped and [x for x in bot.mine_lines() if "「法官」连着失败 5 次" in x and "熔断" in x],
-              "法官连着失败 5 次 → 熔断（日志说一次，不带「出错」）", [x for x in bot.mine_lines() if "连着失败" in x][-2:])
+        check(tripped and [x for x in bot.mine_lines() if "「法官」连着失败 5 次" in x and "先停 10 分钟" in x and "熔断" not in x],
+              "法官连着失败 5 次 → 先停 10 分钟（日志说一次，不带「出错」；给人看的字不用「熔断」）", [x for x in bot.mine_lines() if "连着失败" in x][-2:])
         JUDGE["fail"] = False  # 模型好了也一样：熔断那 10 分钟里不调
         nj, t0 = len(judge_calls), time.monotonic()
         out, _ = await P(ADMIN, f"/法庭 立案 {H} 熔断以后")
@@ -511,9 +517,12 @@ async def main():
         check(
             int(td.get("calls") or 0) >= 5 and int(td.get("in") or 0) >= 100 * 5 and int(td.get("out") or 0) >= 10 * 5
             and int(td.get("fail") or 0) >= 5 and jr.get("breaker_until"),
-            f"面板花费页：法官今天调了 {td.get('calls')} 次（token 输入 {td.get('in')} / 输出 {td.get('out')}）、失败 {td.get('fail')} 次、熔断中",
+            f"面板花费页：法官今天调了 {td.get('calls')} 次（token 输入 {td.get('in')} / 输出 {td.get('out')}）、失败 {td.get('fail')} 次、先停着",
             jr,
         )
+        prow = next((r for r in sp.get("rows") or [] if r.get("use") == "法官"), {})
+        check(re.fullmatch(r"\d{2}:\d{2}", str(prow.get("paused") or "")) and str(prow.get("today_text") or "").startswith(str(td.get("calls"))),
+              "面板外壳的四列细账：法官那一行写「连续失败，暂停到几点」（paused）、今天几次 / 上限", prow)
 
         # ═════════ 12 重启：计数还在；到上限 ═════════
         print("\n[12 重启以后今天的计数还在；当天开庭到上限 → 不立案、不冷却、照常回、管理员只收到一次提醒]")
@@ -554,11 +563,35 @@ async def main():
         check(tr and "今天开庭的次数到上限了" in tr[-1] and not admin_since(m9, "到上限"), "当天再到上限一次：不再提醒管理员", (tr, qq.to(-ADMIN, m9)))
 
         # ═════════ 13 面板 ═════════
-        print("\n[13 面板：doctor / spend；撤销先预览 + 确认码；打开完整号码记一行日志]")
-        code, doc, raw = await bot.ext("doctor")
-        check(code == 200 and raw.get("status") == "ok" and doc.get("items") and doc.get("summary"), "面板 doctor：返回体检结构", raw.get("message"))
+        print("\n[13 面板：页面和外壳拿得到；doctor / spend；撤销先预览 + 确认码；打开完整号码记一行日志]")
+        # 共用的面板外壳是 index.html 旁边的 fishkit_panel.js（相对路径）：从 AstrBot 发页面的那个带 token 的地址拿，两个文件都要拿得到
+        async with bot.session.get(f"http://127.0.0.1:{bot.dash_port}/api/v1/plugins/{k.PNAME}/views/panel", headers=bot.hdr) as r:
+            entry_status, raw_entry = r.status, json.dumps(await r.json(content_type=None), ensure_ascii=False)
+        m = re.search(r'(/api/v1/plugins/[^"\s]+?/views/panel/_t/[^"\s/]+/)', raw_entry)
+        page_url = f"http://127.0.0.1:{bot.dash_port}{m.group(1)}" if m else ""
+        st_html = st_js = 0
+        html = js = ctype = ""
+        if page_url:
+            async with bot.session.get(page_url) as r:
+                st_html, html = r.status, await r.text()
+            async with bot.session.get(page_url + "fishkit_panel.js") as r:
+                st_js, js, ctype = r.status, await r.text(), r.headers.get("Content-Type", "")
+        local = (k.PLUGIN_SRC / "views" / "panel" / "fishkit_panel.js").read_text(encoding="utf-8")
+        check(entry_status == 200 and st_html == 200 and '<script src="fishkit_panel.js"></script>' in html and "FishPanel.mount(" in html
+              and "bridge-sdk.js" in html,
+              "从 AstrBot 的面板地址拿 index.html：200，引着同目录的 fishkit_panel.js、调 FishPanel.mount，AstrBot 插上了桥",
+              (entry_status, st_html, page_url[-60:], raw_entry[:200]))
+        check(st_js == 200 and js == local and "javascript" in ctype,
+              "同一个带 token 的地址拿 fishkit_panel.js（相对路径）：200、内容跟插件里的一模一样、按脚本发", (st_js, ctype, len(js), len(local)))
+        code, doc, raw = await bot.ext("doctor", {"refresh": "1"})
+        check(code == 200 and raw.get("status") == "ok" and doc.get("items") and set(doc.get("summary") or {}) == {"error", "warn", "info", "ok", "skip"}
+              and isinstance(doc.get("headline"), str) and doc["headline"] and isinstance((doc.get("peers") or {}).get("known"), list),
+              "面板 doctor（refresh=1）：体检结构 + 五级 summary + 一句话状态 headline + 同类插件 peers", (raw.get("message"), doc.get("headline")))
         code, sp, raw = await bot.ext("spend")
-        check(code == 200 and raw.get("status") == "ok" and sp.get("uses") and sp.get("line"), "面板 spend：返回花费页", raw.get("message"))
+        br = sp.get("brief") or {}
+        check(code == 200 and raw.get("status") == "ok" and sp.get("uses") and sp.get("line") and isinstance(br.get("calls"), int)
+              and int(br.get("cap") or 0) > 0 and len(sp.get("rows") or []) == len(sp.get("uses") or []) and sp.get("notes"),
+              "面板 spend：老字段照旧，另有外壳要的 brief（今天额外调模型几次 / 上限）、四列 rows、notes", (raw.get("message"), br))
         st = await bot.state()
         ref = (((st.get("block") or {}).get("blocked") or {}).get(str(G)) or {}).get("ref")
         code, r = await bot.action({"op": "unblock", "ref": ref})
@@ -575,16 +608,90 @@ async def main():
         check(r3.get("status") == "ok" and str(G) not in (b.get("blocked") or {}) and "人#" in msg3 and not privacy_hits(msg3, NUMS, PNAMES),
               "带确认码再调 → 撤了（回执里的人打码）", msg3)
         n0 = bot.log_text().count("面板打开了完整号码显示")
-        await bot.ext("state", {"full": "1", "open": "1"})
+        await bot.ext("state", {"full": "1", "fresh": "1"})  # 共用的面板外壳打开开关那一下发 fresh=1
         await asyncio.sleep(1.0)
         lines = [x for x in bot.log_text().splitlines() if "面板打开了完整号码显示" in x]
         check(len(lines) > n0 and not privacy_hits(lines[-1], NUMS, PNAMES), "面板打开「显示完整号码」那一下：后端记一行（不带号码）", lines[-1:])
 
+        # ═════════ 14 面板操控（统一做法十一）═════════
+        print("\n[14 面板操控：改配置不重载（配置文件、WebUI 读配置的接口都是新值）；「这一阵」先不立案（真生效、撤销、重载以后还在）]")
+        cfg_file = bot.root / "data" / "config" / f"{k.PNAME}_config.json"
+        boot_line = f"[法庭] v{k.VER} 已启用"
+        n_boot = bot.log_text().count(boot_line)
+        st0 = await bot.state()
+        code, r = await bot.action({"op": "set_conf", "key": "block.judge_daily_max", "value": 33})
+        dd = (r or {}).get("data") or {}
+        check(r.get("status") == "ok" and str(dd.get("msg", "")).startswith("改好了：「法官每天最多调几次模型」60 → 33，马上生效（不用重载插件）")
+              and dd.get("undo") == {"op": "set_conf", "key": "block.judge_daily_max", "value": 60},
+              "POST action op=set_conf：改好了（回执写原来是多少、带撤销）", str(r)[:300])
+        await asyncio.sleep(1.5 * k.SLOW)
+        try:
+            on_disk = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
+        except Exception as e:  # noqa: BLE001
+            on_disk = {"err": repr(e)}
+        check((on_disk.get("block") or {}).get("judge_daily_max") == 33,
+              "配置文件 data/config/<插件名>_config.json 里是新值（AstrBot 自己的 save_config 写的）", (on_disk.get("block") or {}).get("judge_daily_max"))
+        code, wd = await bot.dash("GET", f"/api/v1/plugins/config?plugin_id={k.PNAME}")
+        wcfg = ((wd or {}).get("data") or {}).get("config") or {}
+        check(code == 200 and (wcfg.get("block") or {}).get("judge_daily_max") == 33,
+              "WebUI 读本插件配置的接口（配置弹窗打开时读的就是它）拿到的也是新值", (code, str(wd)[:300]))
+        st1 = await bot.state()
+        check(bot.log_text().count(boot_line) == n_boot and st1.get("loaded_at") and st1.get("loaded_at") == st0.get("loaded_at"),
+              "插件没重载：开机那一行没再出现，这个实例的加载时间（只在内存里）没变", (bot.log_text().count(boot_line), n_boot, st0.get("loaded_at"), st1.get("loaded_at")))
+        code, sp, _ = await bot.ext("spend")
+        jr = next((x for x in sp.get("rows") or [] if str(x.get("use", "")).startswith("法官")), {})
+        check(str(jr.get("today_text", "")).endswith("/ 33"), "马上生效：花费细账里法官那一行的上限已经是 33", jr.get("today_text"))
+        check("改了配置「法官每天最多调几次模型」：60 → 33" in bot.log_text(), "审计：日志里记了改了什么、原来是什么")
+        code, r = await bot.action(dd.get("undo") or {})
+        await asyncio.sleep(1.5 * k.SLOW)
+        on_disk = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
+        check(r.get("status") == "ok" and (on_disk.get("block") or {}).get("judge_daily_max") == 60, "撤销：改回 60", (on_disk.get("block") or {}).get("judge_daily_max"))
+        code, doc, raw = await bot.ext("doctor", {"refresh": "1"})
+        nogo = [x.get("id") for x in doc.get("items") or [] if x.get("ref") and not x.get("go")]
+        check(code == 200 and doc.get("items") and not nogo, "体检每一条有 ref 的都带「去改」（go）", nogo)
+
+        out, calls = await T(G1, B, "今天天气不错")
+        check(out and calls and k.TOOL in calls[-1]["tools"], "设之前：回话请求里有立案工具", calls[-1]["tools"] if calls else None)
+        code, r = await bot.action({"op": "hold", "kind": "nofile", "scope": "*", "hours": 1})
+        dd = (r or {}).get("data") or {}
+        rows = (dd.get("holds") or {}).get("rows") or []
+        check(r.get("status") == "ok" and str(dd.get("msg", "")).startswith("好了：所有群先不立案，到 ") and rows and rows[0].get("where") == "所有群"
+              and dd.get("undo") == {"op": "unhold", "id": "nofile|*"},
+              "POST action op=hold（所有群先不立案 1 小时）：设上了，「现在临时生效的」列出来、带撤销", str(dd.get("msg"))[:200])
+        out, calls = await T(G1, B, "FILE_ME 你个废物 BAD")
+        b_ = await block()
+        check(out and calls and k.TOOL not in calls[-1]["tools"] and str(B) not in (b_.get("cooling") or {}),
+              "先不立案真的生效：回话请求里没有立案工具（模型想立也立不了），他照常收到回话", (out, calls[-1]["tools"] if calls else None))
+        out, _ = await T(G1, ADMIN, "/法庭", at_bot=False)
+        lines = (out[-1] if out else "").splitlines()
+        check(len(lines) > 2 and lines[1].startswith("临时 1 条：所有群先不立案（到 ") and not privacy_hits(out[-1], NUMS, PNAMES, GROUPS),
+              "/法庭：第一行下面写着现在的临时设置", lines[:3])
+        n_boot = bot.log_text().count(boot_line)
+        code, _r = await bot.dash("POST", f"/api/v1/plugins/{k.PNAME}/reload")
+        await wait_for(lambda: now_(bot.log_text().count(boot_line) > n_boot), 30 * k.SLOW)
+        await asyncio.sleep(3 * k.SLOW)
+        st2 = await bot.state()
+        check(bot.log_text().count(boot_line) > n_boot and ((st2.get("holds") or {}).get("n") or 0) >= 1
+              and st2.get("loaded_at") != st1.get("loaded_at"),
+              "重载插件（跟配置弹窗点保存一样，新的实例读存档）以后：「先不立案」还在", (code, st2.get("holds")))
+        out, calls = await T(G1, B, "重载以后呢")
+        check(out and calls and k.TOOL not in calls[-1]["tools"], "重载以后：回话请求里照样没有立案工具", calls[-1]["tools"] if calls else None)
+        code, r = await bot.action({"op": "unhold", "id": "nofile|*"})
+        dd = (r or {}).get("data") or {}
+        check(r.get("status") == "ok" and str(dd.get("msg", "")).startswith("撤销了：所有群先不立案") and not (dd.get("holds") or {}).get("n"),
+              "POST action op=unhold：撤销了", str(dd.get("msg"))[:200])
+        out, calls = await T(G1, B, "撤销以后呢")
+        check(out and calls and k.TOOL in calls[-1]["tools"], "撤销以后：立案工具回来了", calls[-1]["tools"] if calls else None)
+        lt = bot.log_text()
+        check("「这一阵」：所有群先不立案，到 " in lt and "「这一阵」：撤销了 所有群先不立案" in lt,
+              "设、撤都记了一行打码的日志（只有「所有群」）")
+
         # ═════════ 收尾：开机日志、隐私守护、报错 ═════════
         print("\n[收尾：开机日志只有问题行、隐私守护、报错]")
         ck = [x for x in bot.mine_lines() if "[法庭] 体检" in x and "没跑完" not in x]
-        bad = [x for x in ck if not ("体检【错误】" in x or "体检【警告】" in x or "[法庭] 体检：" in x)]
-        check(ck and [x for x in ck if "[法庭] 体检：" in x] and not bad, f"开机体检写进日志的 {len(ck)} 行：只有问题行和汇总（没有正常项）", bad[:3])
+        bad = [x for x in ck if not ("体检【要处理】" in x or "体检【建议】" in x or re.search(r"\[法庭\] 体检（[^）]+）：", x))]
+        check(ck and [x for x in ck if "[法庭] 体检（开机）：" in x] and not bad,
+              f"开机体检写进日志的 {len(ck)} 行：只有问题行（【要处理】/【建议】，提示不写）和汇总「体检（开机）：…」", bad[:3])
         for path in ("state", "doctor", "spend"):
             code, body = await bot.ext_raw(path)
             try:

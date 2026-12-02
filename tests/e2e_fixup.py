@@ -1082,10 +1082,11 @@ async def main():
         out, _ = await turn(qq, G1, ADMIN, "/法庭 体检", at_bot=False)
         rep = out[-1] if out else ""
         check(
-            "【错误】" in rep and "对话模型没勾「工具使用」" in rep and "群里只列全局的和这个群的" in rep
-            and len([ln for ln in rep.splitlines() if ln.startswith("【错误】") or ln.startswith("【警告】")]) <= 6
+            "【要处理】" in rep and "对话模型没勾「工具使用」" in rep
+            and rep.rstrip().splitlines()[-2:] == ["只读，没改任何设置；要改的请 AstrBot 管理员在 WebUI 里改。", "面板：WebUI 左侧「扩展功能」→「法庭面板」（最上面点开「体检明细」）"]
+            and len([ln for ln in rep.splitlines() if ln.startswith("【要处理】") or ln.startswith("【建议】")]) <= 6
             and not privacy_hits(rep, (SELF, A, B, C, AI, ADMIN, VER, VER2, VER3), ("小李", "小张", "老王", "管理员甲"), (G1, G2, G3, G4)),
-            "/法庭 体检（群里）：对话模型的模型能力只勾了「文本」→ 错误「对话模型没勾「工具使用」」；最多 6 条、没有号码",
+            "/法庭 体检（群里）：对话模型的模型能力只勾了「文本」→ 要处理「对话模型没勾「工具使用」」；最多 6 条、没有号码",
             rep[:700],
         )
         out, _ = await turn(qq, G1, ADMIN, "/纠错 教训", at_bot=False)

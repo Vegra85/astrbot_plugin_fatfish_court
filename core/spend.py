@@ -183,7 +183,7 @@ class Spend:
         if until:
             return (
                 None,
-                f"「{use}」连着失败 {FAIL_MAX} 次，先停到 {self._hm(until)}（熔断 {COOL_SEC // 60} 分钟）",
+                f"「{use}」连着失败 {FAIL_MAX} 次，先停到 {self._hm(until)}（先停 {COOL_SEC // 60} 分钟，到点自动恢复）",
                 self.say_once(use, "brk", now),
             )
         dm = 0 if unlimited else _int(daily_max)
@@ -338,7 +338,7 @@ class Spend:
             s += f" · 失败 {fk.fmt_count(fail)} 次（不扣次数）"
         brk = [f"{u}（到 {self._hm(self.breaker(u, now))}）" for u in list(uses or USES) if self.breaker(u, now)]
         if brk:
-            s += " · 熔断中：" + "、".join(brk)
+            s += " · 连续失败先停着：" + "、".join(brk)
         return s
 
     @staticmethod
