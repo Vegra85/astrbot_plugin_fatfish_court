@@ -52,6 +52,11 @@ GU1, GU2 = f"aiocqhttp:GroupMessage:{G1}", f"aiocqhttp:GroupMessage:{G2}"
 PU_A = f"aiocqhttp:FriendMessage:{A}"
 NUMS = (A, B, ADMIN, G1, G2)
 NAMES = (NA, NB)
+# 「这一阵」到几点跟真钟走（fishkit.until_text）：同一天「21:00」、过了午夜「明天 00:10」、再往后「12-22 08:00」。
+# 晚上跑、2 ～ 3 小时的临时设置会跨天 —— 断言不能写死「到 21:00」这一种写法（以前一过晚上 9 点这个文件就有几项不过）。
+# 面板 / 工具回话里是 fishkit._to：「到 21:00」「到明天 00:10」（后面这种「到」后面不留空格）；日志那行是 main._hold_log：「到 明天 00:10」
+TILL = r"(?:明天 \d\d:\d\d| (?:\d\d-\d\d )?\d\d:\d\d)"
+TILL_LOG = r"(?:明天 |\d\d-\d\d )?\d\d:\d\d"
 
 
 def leaks(obj):
@@ -214,18 +219,18 @@ async def main_tests():
     out = await post(s, {"op": "hold", "kind": "nofile", "scope": "*", "hours": 2})
     dd = out.get("data") or {}
     rows = (dd.get("holds") or {}).get("rows") or []
-    check(out.get("status") == "ok" and dd.get("msg", "").startswith("好了：所有群先不立案，到 ") and "（2 小时）自己恢复" in dd["msg"]
+    check(out.get("status") == "ok" and re.match("好了：所有群先不立案，到" + TILL + "（2 小时）自己恢复", str(dd.get("msg") or ""))
           and "管理员「/法庭 立案」照常" in dd["msg"] and dd.get("undo") == {"op": "unhold", "id": "nofile|*"}
           and len(rows) == 1 and rows[0]["where"] == "所有群" and rows[0]["what"] == "先不立案" and 7100 < rows[0]["left"] <= 7200,
           "所有群先不立案 2 小时：回执写到几点、带撤销；「现在临时生效的」列出来", dd.get("msg"))
     lines = fa.LOG.lines[n0:]
     aud = (dd.get("audit") or [{}])[0]
-    check(any("「这一阵」：所有群先不立案，到 " in x for x in lines) and "「这一阵」：所有群先不立案" in aud.get("what", "")
+    check(any(re.search("「这一阵」：所有群先不立案，到 " + TILL_LOG, x) for x in lines) and "「这一阵」：所有群先不立案" in aud.get("what", "")
           and not leaks(lines) and not leaks(aud), "设：日志一行 + 面板操作记录一条（打码，只有「所有群」）", (lines[-2:], aud))
     check(not tool_given(s, eg1) and not tool_given(s, eg2) and tool_given(s, ep),
           "先不立案（所有群）真的生效：两个群的回话请求里都不给立案工具；私聊不算群（私聊另有「私聊」那一档）")
     tr = await s._tool_file(eg1, "", "他骂人")
-    check(tr.startswith("这个场合先不立案（面板设了所有群先不立案（到 ") and A not in (s.store.view().get("cooling") or {}),
+    check(re.match("这个场合先不立案（面板设了所有群先不立案（到" + TILL + "）", tr) and A not in (s.store.view().get("cooling") or {}),
           "模型就算调了立案工具也不立（工具回一句为什么）", tr)
     pa = fa.Event(ADMIN, name="管理员甲", gid=G1, admin=True, text=f"法庭 立案 {B} 测试", self_id=BOT)
     outs = [x async for x in s.court_file(pa)]
@@ -233,7 +238,7 @@ async def main_tests():
     s.flow.unblock(B, "测试")
     head = await s._ck_head(pa)
     txt = s.court_status_text(None, head=head)
-    check(txt.splitlines()[1].startswith("临时 1 条：所有群先不立案（到 ") and "临时 1 条：所有群先不立案" in s.status_text()
+    check(re.match("临时 1 条：所有群先不立案（到" + TILL + "）", txt.splitlines()[1]) and "临时 1 条：所有群先不立案" in s.status_text()
           and s._tool_ok(eg1) is False,
           "/法庭、/纠错：第一行下面写着现在的临时设置（十一.6）", txt.splitlines()[:3])
     rep = await s.checkup_report(force=True)
@@ -242,7 +247,8 @@ async def main_tests():
           "体检多一条提示「这一阵有临时设置」（不亮状态条）", hx)
 
     out = await post(s, {"op": "unhold", "id": "nofile|*"})
-    check(out.get("status") == "ok" and out["data"]["msg"].startswith("撤销了：所有群先不立案（原来到 ") and out["data"]["holds"]["n"] == 0
+    check(out.get("status") == "ok" and re.match("撤销了：所有群先不立案（原来到" + TILL + "）", str(out["data"].get("msg") or ""))
+          and out["data"]["holds"]["n"] == 0
           and tool_given(s, eg1) and tool_given(s, ep), "撤销：恢复（又给立案工具了）、回执", out["data"].get("msg"))
     out = await post(s, {"op": "unhold", "id": "nofile|*"})
     check(out.get("status") == "ok" and "已经没了" in out["data"]["msg"], "撤过了再撤：照实说「已经没了」", out["data"].get("msg"))
@@ -264,7 +270,7 @@ async def main_tests():
     out = await post(s, {"op": "hold", "kind": "nocheck", "scope": "*", "hours": 3})
     tk2, why2 = s._check_take(A, conv=GU1)
     check(out.get("status") == "ok" and "只是不调模型核对（不花钱）" in out["data"]["msg"] and tk2 is None
-          and why2.startswith("面板设了所有群先别核对（到 "), "先别核对：不占核对的名额（原因写面板设的、到几点）", (why2, out["data"].get("msg")))
+          and re.match("面板设了所有群先别核对（到" + TILL + "）", str(why2 or "")), "先别核对：不占核对的名额（原因写面板设的、到几点）", (why2, out["data"].get("msg")))
     n0 = len(fa.LOG.lines)
     s.court.on_reply(GU1, A, "二战是 1944 年结束的", prompt="二战哪年结束的", now=time.time() - 5)
     s._on_message(ev(A, "不对吧，二战是 1945 年结束的", G1, NA))
@@ -331,7 +337,7 @@ async def main_tests():
         {"op": "set_conf", "key": "block.judge_daily_max", "value": 10 ** 6},
         {"op": "set_conf", "key": "block.judge_provider_id", "value": "nope"},
         {"op": "set_conf", "key": "court.enabled", "value": "off"})]
-    check(errs[:3] == ["这一项不能在面板里改：去插件配置里改（插件卡片上的齿轮）"] * 3 and errs[3] == "要在 0～9999 之间"
+    check(errs[:3] == ["这一项不能在面板里改：去插件配置里改（插件卡片上的齿轮）"] * 3 and errs[3] == "要在 -1～9999 之间"
           and errs[4] == "找不到模型「nope」：刷新一下页面再选" and errs[5] == "要选开或关" and conf.saves == saves
           and "notify_to" not in conf["block"] and "web_check" not in conf.get("fixup", {}) and "friend_mode" not in conf["block"],
           "白名单外的（号码名单、默认关的花钱开关、删好友）不改；越界、找不到的模型、类型不对的不改、不写盘", errs)

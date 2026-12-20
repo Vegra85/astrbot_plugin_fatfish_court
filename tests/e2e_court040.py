@@ -17,7 +17,7 @@ AstrBot 的时区配成 Asia/Tokyo（跟机器的 UTC、AstrBot 默认的北京�
   11 连续失败先停（以前叫熔断）：法官连着报错 5 次 → 先停 10 分钟；之后立案不调法官、一审直接放过（不再占位等法官）；
      面板花费页看得到次数、token、失败、停到几点
   12 重启：今天的花费计数还在；当天开庭到上限以后再立案 → 不立案、不冷却、照常回他、管理员只收到一次提醒
-  13 面板：从 AstrBot 的面板地址拿得到 index.html 和同目录的 fishkit_panel.js（共用的面板外壳）；doctor（headline、peers）/
+  13 面板：从 AstrBot 的面板地址拿得到 index.html 和同目录的 court_panel.js / court_panel.css / court_pages_a.js / court_pages_b.js（法庭自己的外壳和页面）；doctor（headline、peers）/
      spend（brief、四列 rows）接口；撤销先预览 + 确认码，带码才执行；打开「显示完整号码」那一下记一行不带号码的日志
   14 面板操控（统一做法十一）：面板改配置（set_conf）以后插件没重载（开机那一行没再出现、这个实例的加载时间没变）、配置文件和 WebUI 读配置的
      接口拿到的都是新值、撤销改回去；「这一阵」所有群先不立案：设了回话请求里真的没有立案工具、/法庭 第一行下面写着、重载插件以后还在、
@@ -53,6 +53,10 @@ PNAMES = ("大头鲢", "阿木", "阿杉", "管理员甲", "阿洛", "小麦", "
 GROUPS = (G1, G2)
 COOL_HOURS = 0.008  # 28.8 秒：测得到「冷却到点 → 冷却过」
 TZ = "Asia/Tokyo"
+# 「这一阵」到几点跟真钟走（fishkit.until_text）：同一天「21:00」、过了午夜「明天 00:10」。深夜跑、1 小时的临时设置会跨天，
+# 断言不能写死「到 21:00」这一种写法。/法庭 第一行是 fishkit._to：「到 21:00」「到明天 00:10」；日志那行是 main._hold_log：「到 明天 00:10」
+TILL = r"(?:明天 \d\d:\d\d| (?:\d\d-\d\d )?\d\d:\d\d)"
+TILL_LOG = r"(?:明天 |\d\d-\d\d )?\d\d:\d\d"
 DENY = "体检只给群主、群管理员和 AstrBot 管理员看"
 chat_calls, judge_calls, tool_results = [], [], []
 JUDGE = {"fail": False}
@@ -564,25 +568,33 @@ async def main():
 
         # ═════════ 13 面板 ═════════
         print("\n[13 面板：页面和外壳拿得到；doctor / spend；撤销先预览 + 确认码；打开完整号码记一行日志]")
-        # 共用的面板外壳是 index.html 旁边的 fishkit_panel.js（相对路径）：从 AstrBot 发页面的那个带 token 的地址拿，两个文件都要拿得到
+        # v0.6.0：面板是法庭自己的外壳（court_panel.js + court_panel.css）和两个页面文件（court_pages_a.js / court_pages_b.js），都跟 index.html
+        # 放在同一目录、按相对路径引：从 AstrBot 发页面的那个带 token 的地址拿，五个文件都要拿得到、内容跟插件里的一模一样
+        panel_files = (("index.html", "text/html"), ("court_panel.css", "text/css"), ("court_panel.js", "javascript"),
+                       ("court_pages_a.js", "javascript"), ("court_pages_b.js", "javascript"))
         async with bot.session.get(f"http://127.0.0.1:{bot.dash_port}/api/v1/plugins/{k.PNAME}/views/panel", headers=bot.hdr) as r:
             entry_status, raw_entry = r.status, json.dumps(await r.json(content_type=None), ensure_ascii=False)
         m = re.search(r'(/api/v1/plugins/[^"\s]+?/views/panel/_t/[^"\s/]+/)', raw_entry)
         page_url = f"http://127.0.0.1:{bot.dash_port}{m.group(1)}" if m else ""
-        st_html = st_js = 0
-        html = js = ctype = ""
+        got = {}  # 文件名 → (状态码, 内容, Content-Type)
         if page_url:
-            async with bot.session.get(page_url) as r:
-                st_html, html = r.status, await r.text()
-            async with bot.session.get(page_url + "fishkit_panel.js") as r:
-                st_js, js, ctype = r.status, await r.text(), r.headers.get("Content-Type", "")
-        local = (k.PLUGIN_SRC / "views" / "panel" / "fishkit_panel.js").read_text(encoding="utf-8")
-        check(entry_status == 200 and st_html == 200 and '<script src="fishkit_panel.js"></script>' in html and "FishPanel.mount(" in html
-              and "bridge-sdk.js" in html,
-              "从 AstrBot 的面板地址拿 index.html：200，引着同目录的 fishkit_panel.js、调 FishPanel.mount，AstrBot 插上了桥",
-              (entry_status, st_html, page_url[-60:], raw_entry[:200]))
-        check(st_js == 200 and js == local and "javascript" in ctype,
-              "同一个带 token 的地址拿 fishkit_panel.js（相对路径）：200、内容跟插件里的一模一样、按脚本发", (st_js, ctype, len(js), len(local)))
+            for name, _ in panel_files:
+                async with bot.session.get(page_url + name) as r:
+                    got[name] = (r.status, await r.text(), r.headers.get("Content-Type", ""))
+        html, st_html = (got["index.html"][1], got["index.html"][0]) if "index.html" in got else ("", 0)
+        refs = re.findall(r'<script\b[^>]*\bsrc\s*=\s*["\']([^"\']+)["\']', html, re.I)
+        ours, bridge = refs[:3], refs[3:]  # 前三个是插件自己的；AstrBot 会在 </body> 前再插一个桥（bridge-sdk.js，带 asset_token）
+        check(entry_status == 200 and st_html == 200 and ours == ["court_panel.js", "court_pages_a.js", "court_pages_b.js"]
+              and len(bridge) == 1 and "bridge-sdk.js" in bridge[0]
+              and '<link rel="stylesheet" href="court_panel.css">' in html and re.search(r"\b(?:CP|CourtPanel)\.mount\(\{", html)
+              and "FishPanel" not in html and "fishkit_panel.js" not in html,
+              "从 AstrBot 的面板地址拿 index.html：200，按顺序引同目录的 court_panel.js / court_pages_a.js / court_pages_b.js 和 court_panel.css、调 CourtPanel.mount，AstrBot 在后面插上了桥",
+              (entry_status, st_html, page_url[-60:], ours, len(bridge), raw_entry[:200]))
+        for name, kind in panel_files[1:]:
+            st_f, body, ctype = got.get(name, (0, "", ""))
+            local = (k.PLUGIN_SRC / "views" / "panel" / name).read_text(encoding="utf-8")
+            check(st_f == 200 and body.replace("\r\n", "\n") == local and kind in ctype,
+                  f"同一个带 token 的地址拿 {name}（相对路径）：200、内容跟插件里的一模一样、按 {kind} 发", (st_f, ctype, len(body), len(local)))
         code, doc, raw = await bot.ext("doctor", {"refresh": "1"})
         check(code == 200 and raw.get("status") == "ok" and doc.get("items") and set(doc.get("summary") or {}) == {"error", "warn", "info", "ok", "skip"}
               and isinstance(doc.get("headline"), str) and doc["headline"] and isinstance((doc.get("peers") or {}).get("known"), list),
@@ -655,7 +667,8 @@ async def main():
         code, r = await bot.action({"op": "hold", "kind": "nofile", "scope": "*", "hours": 1})
         dd = (r or {}).get("data") or {}
         rows = (dd.get("holds") or {}).get("rows") or []
-        check(r.get("status") == "ok" and str(dd.get("msg", "")).startswith("好了：所有群先不立案，到 ") and rows and rows[0].get("where") == "所有群"
+        check(r.get("status") == "ok" and re.match("好了：所有群先不立案，到" + TILL + "（1 小时）自己恢复", str(dd.get("msg") or ""))
+              and rows and rows[0].get("where") == "所有群"
               and dd.get("undo") == {"op": "unhold", "id": "nofile|*"},
               "POST action op=hold（所有群先不立案 1 小时）：设上了，「现在临时生效的」列出来、带撤销", str(dd.get("msg"))[:200])
         out, calls = await T(G1, B, "FILE_ME 你个废物 BAD")
@@ -664,7 +677,7 @@ async def main():
               "先不立案真的生效：回话请求里没有立案工具（模型想立也立不了），他照常收到回话", (out, calls[-1]["tools"] if calls else None))
         out, _ = await T(G1, ADMIN, "/法庭", at_bot=False)
         lines = (out[-1] if out else "").splitlines()
-        check(len(lines) > 2 and lines[1].startswith("临时 1 条：所有群先不立案（到 ") and not privacy_hits(out[-1], NUMS, PNAMES, GROUPS),
+        check(len(lines) > 2 and re.match("临时 1 条：所有群先不立案（到" + TILL + "）", lines[1]) and not privacy_hits(out[-1], NUMS, PNAMES, GROUPS),
               "/法庭：第一行下面写着现在的临时设置", lines[:3])
         n_boot = bot.log_text().count(boot_line)
         code, _r = await bot.dash("POST", f"/api/v1/plugins/{k.PNAME}/reload")
@@ -683,7 +696,7 @@ async def main():
         out, calls = await T(G1, B, "撤销以后呢")
         check(out and calls and k.TOOL in calls[-1]["tools"], "撤销以后：立案工具回来了", calls[-1]["tools"] if calls else None)
         lt = bot.log_text()
-        check("「这一阵」：所有群先不立案，到 " in lt and "「这一阵」：撤销了 所有群先不立案" in lt,
+        check(re.search("「这一阵」：所有群先不立案，到 " + TILL_LOG, lt) and "「这一阵」：撤销了 所有群先不立案" in lt,
               "设、撤都记了一行打码的日志（只有「所有群」）")
 
         # ═════════ 收尾：开机日志、隐私守护、报错 ═════════

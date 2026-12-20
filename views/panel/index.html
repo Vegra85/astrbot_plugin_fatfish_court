@@ -2,436 +2,67 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>鱼力max · 法庭</title>
-<style>
-  /* 外壳（fishkit_panel.js）自带样式；这里只放本插件那几块用的 */
-  .ct-list { display:flex; flex-direction:column; gap:8px; margin:4px 0; }
-  .ct-item { border:1px solid var(--fp-line); border-radius:10px; padding:8px 12px; min-width:0; margin:0; }
-  .ct-item.faded { opacity:.6; }
-  .ct-meta { color:var(--fp-muted); font-size:12px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; }
-  .ct-meta .who { color:var(--fp-fg); }
-  .ct-meta .right { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
-  .ct-text { margin-top:2px; word-break:break-word; }
-  .ct-why { margin-top:2px; color:var(--fp-muted); font-size:12px; word-break:break-word; }
-  .ct-tag { display:inline-block; padding:0 6px; border-radius:6px; font-size:12px; border:1px solid var(--fp-line); white-space:nowrap; color:var(--fp-muted); }
-  .ct-tag.bad { color:var(--fp-badfg); border-color:var(--fp-bad); }
-  .ct-tag.warn { color:var(--fp-fg); border-color:var(--fp-warn); background:var(--fp-wash-warn); }
-  .ct-tag.ok { color:var(--fp-good); border-color:var(--fp-good); }
-  .ct-h { font-weight:600; margin:16px 0 4px; }
-  .ct-h:first-child { margin-top:4px; }
-  .ct-note { color:var(--fp-muted); font-size:12px; margin:0 0 6px; }
-  .ct-warnbox { background:var(--fp-wash-warn); border:1px solid var(--fp-warn); border-radius:8px; padding:6px 10px; margin:8px 0; }
-  .ct-edit { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
-  .ct-edit label { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--fp-muted); }
-  .ct-edit label span { width:64px; flex:none; }
-  .ct-edit input { flex:1; min-width:0; }
-  .ct-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:4px 0; }
-  .ct-row input[type=text] { flex:0 1 240px; min-width:0; }
-  .ct-detail { margin-top:6px; padding-top:6px; border-top:1px dashed var(--fp-line); font-size:13px; }
-  .ct-detail ul, .ct-lines { margin:2px 0 6px; padding-left:20px; }
-  .ct-detail li, .ct-lines li { word-break:break-word; }
-  .ct-words { margin:2px 0 0; padding-left:0; list-style:none; }
-  .ct-words li { margin:2px 0; }
-  details.ct-item > summary { list-style:none; }
-  details.ct-item > summary::-webkit-details-marker { display:none; }
-  details.ct-item > summary .ct-open::before { content:"展开 ▸"; }
-  details.ct-item[open] > summary .ct-open::before { content:"收起 ▾"; }
-  .ct-open { color:var(--fp-acc); font-size:12px; }
-</style>
+<link rel="stylesheet" href="court_panel.css">
 </head>
 <body>
-<script src="fishkit_panel.js"></script>
+<!-- 桥：AstrBot 会在 body 结束前自己插 bridge-sdk.js（它替换的是页面里第一个 body 结束标签 —— 所以本文件的注释里绝不能再写那个标签，
+     不然桥被注进注释里、永远不执行）；court_panel.js 等 window.AstrBotPluginView（或 AstrBotPluginPage）最多 5 秒。
+     页面文件在下面按顺序引；它们只调 CourtPanel.registerPages / CourtPanel.addOnClick，不碰这里。 -->
+<script src="court_panel.js"></script>
+<script src="court_pages_a.js"></script>
+<script src="court_pages_b.js"></script>
 <script>
 (function () {
   "use strict";
-  // 鱼力max · 法庭的面板。顶栏、状态块（一句话状态 + 冷却中几个 · 永久不理几个 · 临时几条 · 额外调模型几次）、体检明细（每一条带「去改」）、
-  // 「这一阵」、花了多少、页脚、轮询、显示完整号码这些都在共用的 fishkit_panel.js 里（统一做法十.2、十一）；这里只画本插件自己的：
-  //   「这一阵」的两个按钮：这个群 / 所有群 / 私聊「先不立案」、纠错庭「先别核对」（到点自己恢复，带撤销；只做收紧的）
-  //   总览：「最有用的那一块」= 现在不理的人（冷却中 + 永久不理，各带「撤销」），折叠块：今天（只列不是 0 的）、跟默认不一样的设置
-  //   拉黑庭、纠错庭照旧是自己的页签（立案 / 一审 / 再审 / 冷却这一套词不动；词的意思收在页签顶上的「这些词什么意思 ▸」）
+  // 鱼力max · 法庭 的面板。外壳（侧栏 / 页头横幅 / 消息区 / 确认框 / 提示条 / 轮询 / 显示完整号码 / 复制直达地址 /「这一阵」）都在
+  // court_panel.js 里；这里只给外壳的配置：名字、插件目录名、仓库、轮询秒数、确认码回传的键、总开关、「这一阵」、排查用。
+  // 各页（01 控制台 … 10 设置）的标题、kicker、卡片都在 court_pages_a.js / court_pages_b.js 里；页面自己的点击回调也在那边登记。
   // 按钮只带 ref（后端认得出是谁），页面上不靠原号码干活；撤销、删教训、忘记某个人后端先回预览 + 60 秒确认码（外壳问一句再带码调一次）。
   // 插件页在 sandbox 里、没有 allow-modals：不用浏览器自带的确认框，一律走外壳的 ask。
-  var FIELDS = [["when", "什么情况"], ["wrong", "错的说法"], ["right", "对的说法"], ["basis", "依据"], ["topic", "话题词"]];
-  var SCOPES = ["事", "人", "群"];
-  var SCOPE_TIP = "事 = 到处用；人 = 只在附属人说话、或者有人 @ / 引用 / 提到他时用；群 = 只在记下它的那个群（私聊）里用";
-  var LOCKED = "这一条里有打了码的字：先打开右上的「显示完整号码」再改（不然存回去的就是打码的字）";
-  var ui = { editing: null, draft: {}, open: {} };   // 正在改哪条教训、改了一半的字、点开了哪些案子（只在这一页里记）
-
-  function F() { return window.FishPanel; }
-  function esc(s) { return F().esc(s); }
+  var CP = window.CourtPanel;
+  if (!CP) {
+    document.body.textContent = "面板脚本 court_panel.js 没加载上：插件卡片底部最右的「⋯」→「重新安装」，或者到插件的 GitHub 页面反馈。";
+    return;
+  }
   function n0(x) { return x == null || x === "" ? 0 : x; }
 
-  // ───── 时间：按服务器的钟算「几分钟前」（WebUI 开在别的电脑上也对得上）；钟点按 AstrBot 配的时区（后端给 tz_off）─────
-  function nowS() { var st = F().st; return Date.now() / 1000 + (st && typeof st.now === "number" && st._skew != null ? st._skew : 0); }
-  function ago(t) {
-    if (!t) return "";
-    var s = Math.max(0, Math.floor(nowS() - Number(t)));
-    if (s < 60) return s + " 秒前";
-    if (s < 3600) return Math.floor(s / 60) + " 分钟前";
-    if (s < 86400) return Math.floor(s / 3600) + " 小时前";
-    return Math.floor(s / 86400) + " 天前";
-  }
-  function p2(n) { return ("0" + n).slice(-2); }
-  function tzDate(t) {
-    var st = F().st, off = st && typeof st.tz_off === "number" ? st.tz_off : null;
-    if (off == null) { var l = new Date(Number(t) * 1000); return { M: l.getMonth() + 1, D: l.getDate(), h: l.getHours(), m: l.getMinutes() }; }
-    var u = new Date((Number(t) + off) * 1000);
-    return { M: u.getUTCMonth() + 1, D: u.getUTCDate(), h: u.getUTCHours(), m: u.getUTCMinutes() };
-  }
-  function stamp(t) {
-    if (!t) return "";
-    var x = tzDate(t);
-    return p2(x.M) + "-" + p2(x.D) + " " + p2(x.h) + ":" + p2(x.m);
-  }
-  function untilOf(t) {   // 「到 21:00（还有 1 小时 5 分）」：外壳的 P.until，钟点按 AstrBot 的时区（不是今天的带上日期）
-    if (!t) return "";
-    var x = tzDate(t), y = tzDate(nowS());
-    var txt = (x.M === y.M && x.D === y.D ? "" : p2(x.M) + "-" + p2(x.D) + " ") + p2(x.h) + ":" + p2(x.m);
-    return F().until({ until: Number(t), until_text: txt });
-  }
-  function when(t) { return t ? '<span title="' + esc(stamp(t)) + '">' + esc(ago(t)) + "</span>" : ""; }
-  function secs(ms) { return ms ? (Number(ms) / 1000).toFixed(1) + " 秒" : ""; }
-
-  // ───── 人（默认打码：名字首字 + 人#编码；开着「显示完整号码」时后端给原号）：外壳的 P.who 画 ─────
-  function whoOf(e, key) {
-    var st = F().st || {};
-    e = e || {};
-    if (st.masked === false) return F().who({ raw_id: e.uid || key || "?", raw_name: e.name || "" });
-    return F().who({ name: e.name || "", show: e.uid || "人#?" });
-  }
-  function who(e, key) { return '<span class="who">' + whoOf(e, key) + "</span>"; }
-  function refOf(e, key) { return (e && e.ref) || key || ""; }
-  function personRow(key, e, extra, buttons, why) {
-    return '<div class="ct-item"><div class="ct-meta">' + who(e, key) + (e.where ? "<span>" + esc(e.where) + "</span>" : "") + extra +
-      '<span class="right">' + buttons.join("") + "</span></div>" +
-      (why || e.why ? '<div class="ct-why">' + (why || "原因：" + esc(e.why)) + "</div>" : "") + "</div>";
-  }
-  function unblockBtn(e, k) { return F().btn("撤销", { op: "unblock", ref: refOf(e, k) }, { cls: "danger" }); }
-  function holdOf(b, e) {
-    var c = (b.cases || []).filter(function (x) { return x && x.id && x.id === e.case; })[0];
-    return !!(c && c.state === "审理中");
-  }
-
-  // ───── 总览：「最有用的那一块」= 现在不理的人（冷却中 + 永久不理，各带「撤销」）─────
-  function ignoredTable(b, P) {
-    var cool = b.cooling || {}, blk = b.blocked || {}, rows = [], more = [];
-    Object.keys(cool).forEach(function (k) {
-      var e = cool[k], hold = holdOf(b, e);
-      rows.push([{ html: who(e, k) }, { html: '<span class="ct-tag bad">' + (hold ? "审理中" : "冷却中") + "</span>" },
-        { html: esc(untilOf(e.until)) || "—" }, { html: unblockBtn(e, k) }]);
-      more.push((e.why ? "原因：" + esc(e.why) : "") + '<div class="fp-small fp-muted">' + [e.where ? esc(e.where) : "", e.t ? when(e.t) + "开始" : "",
-        e.by ? esc(e.by) + "立案" : "", e.case ? "案子 " + esc(e.case) : ""].filter(Boolean).join(" · ") + "</div>");
-    });
-    Object.keys(blk).forEach(function (k) {
-      var e = blk[k];
-      rows.push([{ html: who(e, k) }, { html: '<span class="ct-tag bad">永久不理</span>' }, { html: e.t ? when(e.t) + "起" : "—" },
-        { html: unblockBtn(e, k) }]);
-      more.push((e.why ? "原因：" + esc(e.why) : "") + '<div class="fp-small fp-muted">' + [e.where ? esc(e.where) : "",
-        e.case ? "案子 " + esc(e.case) : "", "删掉的好友要他重新加；清掉的数据回不来"].filter(Boolean).join(" · ") + "</div>");
-    });
-    return P.table(["谁", "现在", "到几点 / 从什么时候", ""], rows, { more: function (i) { return more[i] || ""; }, moreKey: "ignored" });
-  }
-  function renderMain(el, st, P) {
-    var b = st.block || {};
-    var n = Object.keys(b.cooling || {}).length + Object.keys(b.blocked || {}).length;
-    el.innerHTML = n
-      ? P.help("冷却中 = 这段时间所有群和私聊都不理他，他冲机器人说的话只当证据收，到点自己恢复；永久不理 = 判了删除。" +
-          "「撤销」= 马上解除（先给你看会动哪些、会不会私聊告诉他，确认了才撤）。", { key: "ignored_help" }) + ignoredTable(b, P)
-      : '<div class="fp-empty">现在没有不理的人：没人在冷却，也没人被永久不理。' +
-        (st.all === false ? "（「开启 鱼力max · 法庭」关着：两个庭都不做事；" + esc((st.wheres || {}).court || "") + "）" : "") + "</div>";
-  }
-
-  // ───── 总览的折叠块 ─────
-  function todayRows(st) {   // 只列不是 0 的
-    var c = st.cards || {}, t = st.today || {}, llm = c.llm || {};
-    var rows = [];
-    function add(label, show, val) { if (show) rows.push([label, { html: val }]); }
-    add("拉黑庭：开庭", n0((c.cases || {}).n), esc(n0((c.cases || {}).n)) + " / " + esc(n0((c.cases || {}).limit)));
-    add("拉黑庭：判删除", n0((c.deletes || {}).n), esc(n0((c.deletes || {}).n)) + " / " + esc(n0((c.deletes || {}).limit)));
-    add("纠错庭：立案（不受理的）", n0(t.cases) || n0(t.rejected), esc(n0(t.cases)) + "（" + esc(n0(t.rejected)) + "）");
-    add("纠错庭：核对了几次 / 确实错了", n0(t.screened) || n0(t.wrong), esc(n0(t.screened)) + " / " + esc(n0(t.wrong)));
-    add("纠错庭：记的教训 / 核对结果给模型看", n0(t.learned) || n0(t.given), esc(n0(t.learned)) + " / " + esc(n0(t.given)));
-    add("纠错庭：提醒以前说错过（条）", n0(t.reminded), esc(n0(t.reminded)));
-    add("只发数字的题：给格式要求（轮）/ 取出了数字 / 没发", n0(t.format_turns) || n0(t.digits_fixed) || n0(t.digits_dropped),
-      esc(n0(t.format_turns)) + " / " + esc(n0(t.digits_fixed)) + " / " + esc(n0(t.digits_dropped)));
-    var parts = (llm.parts || []).filter(function (p) { return p.calls || p.fail || p.brk; }).map(function (p) {
-      return esc(p.use) + " " + esc(p.calls) + " / " + esc(p.limit) + (p.brk ? "（连续失败，先停着）" : "") + (p.fail ? "（失败 " + esc(p.fail) + "）" : "");
-    }).join(" · ");
-    add("额外调模型（法庭自己调的）", n0(llm.calls), esc(n0(llm.calls)) + " / " + esc(n0(llm.limit)) + (parts ? '<div class="fp-small fp-muted">' + parts + "</div>" : ""));
-    return rows;
-  }
-  function todayTitle(st) {
-    var c = st.cards || {}, t = st.today || {};
-    return "今天（开庭 " + n0((c.cases || {}).n) + " / " + n0((c.cases || {}).limit) + "，纠错庭核对 " + n0(t.screened) + " 次）";
-  }
-  function renderToday(el, st, P) {
-    el.innerHTML = P.table(["哪一项", "今天"], todayRows(st), { empty: "今天还什么都没发生。" });
-  }
-  function changedTitle(st) { return "跟默认不一样的设置（" + (st.changed || []).length + " 项）"; }
-  function renderChanged(el, st, P) {
-    var rows = st.changed || [];
-    el.innerHTML = P.table(["哪一项", "现在", "默认"], rows.map(function (r) {
-      return [r.label || r.key, { html: r.warn ? '<span class="ct-tag warn">' + esc(r.now) + "</span>" : esc(r.now) }, r["default"] || ""];
-    }), { empty: "全是默认设置。", more: function (i) { return rows[i] && rows[i].where ? "去哪改：" + esc(rows[i].where) : ""; }, moreKey: "changed" }) +
-      '<div class="fp-small fp-muted">改配置：' + esc(st.conf_where || "") + "；选模型、每天最多几次、体检指着的开关在最上面「体检明细」里能直接改。</div>";
-  }
-  function renderDebug(el, st, P) {
-    var b = st.block || {}, s = b.selftest;
-    el.innerHTML = '<div class="fp-small">' + esc(s ? "上次试判（" + ago(s.t) + "，法官 " + (s.judge || "-") + "）：" + ((s.summary || {}).line || "")
-      : "还没试判过：管理员发「/法庭 试判」（会花一点钱，先说明再确认）。") + "</div>" +
-      '<div class="fp-small fp-muted" style="margin-top:6px">面板操作记录（在面板上做过的撤销、清掉、删教训、忘记某个人、改配置、「这一阵」、打开完整号码；只记打过码的：谁、做了什么）：</div>' +
-      P.table(["什么时候", "谁", "在哪", "做了什么"], (st.audit || []).map(function (a) {
-        return [{ html: when(a.t) }, a.who || "", a.where || "面板", a.what || ""];
-      }), { empty: "还没在面板上做过什么。" });
-  }
-
-  // ───── 拉黑庭页签 ─────
-  var WORDS = [["冷却", "这段时间所有群和私聊都不理他；他冲机器人说的话只当证据收（机器人看不到、不回），到点自己恢复"],
-    ["永久不理", "判了删除：所有群和私聊都不理、他再加好友自动拒绝"],
-    ["冷却过", "冷却到点、没被删的人：再被立案直接二审"],
-    ["一审", "第一次被立案：法官只判 放过 / 冷却"],
-    ["再审", "冷却中他又冲机器人说了话：说完安静一阵再审，判 删除 / 不动"],
-    ["二审", "冷却过的人再被立案：判 删除 / 保留"]];
-  function wordsHelp(P) {
-    return P.help('<ul class="ct-words">' + WORDS.map(function (w) { return "<li><b>" + esc(w[0]) + "</b>：" + esc(w[1]) + "</li>"; }).join("") + "</ul>",
-      { html: true, title: "这些词什么意思 ▸", key: "words" });
-  }
-  function caseHtml(c) {
-    var rt = (c.retrials || []).filter(function (r) { return r && typeof r === "object"; });
-    var res = c.result || c.state || "";
-    var bad = ["删除", "冷却"].indexOf(res) >= 0 || c.state === "冷却中" || c.state === "审理中";
-    var qs = (c.quotes || []).filter(function (q) { return q && typeof q === "object"; });
-    var head = '<div class="ct-meta">' + when(c.t) + "<span>" + esc(c.where || "") + "</span>" + who(c) +
-      '<span class="ct-tag">' + esc(c.stage || "") + "</span>" + '<span class="ct-tag">' + esc(c.by || "机器人") + "立案</span>" +
-      (c.verdict ? '<span class="ct-tag">法官判 ' + esc(c.verdict) + "</span>" : "") +
-      '<span class="ct-tag' + (bad ? " bad" : (res === "放过" ? " ok" : "")) + '">' + esc(res) + "</span>" +
-      (rt.length ? '<span class="ct-tag">再审 ' + rt.length + " 次</span>" : "") +
-      (c.wiped ? '<span class="ct-tag">删过数据</span>' : "") + (c.pardoned ? '<span class="ct-tag ok">撤销了</span>' : "") +
-      '<span class="right"><span class="ct-open"></span></span></div>' +
-      '<div class="ct-text">原因：' + esc(c.why || "") + (c.reason ? " · 法官：" + esc(c.reason) : "") + "</div>";
-    var li = [];
-    li.push("案号 " + esc(c.id) + " · 核实 " + esc(c.n_ok || 0) + " 句" + (c.days ? "（分布 " + esc(c.days) + " 天）" : "") +
-      (c.kind ? " · 越线的种类：" + esc(c.kind) : "") + (c.protect ? " · " + esc(c.protect) + "：只走一审、不会被删除" : ""));
-    if (c.result_why) li.push("结果说明：" + esc(c.result_why));
-    if (c.model || c.ms) li.push("法官模型：" + esc(c.model || "（没记）") + (c.ms ? " · 用时 " + esc(secs(c.ms)) : ""));
-    if (c.friend || c.wipe) li.push("删好友：" + esc(c.friend || "—") + " · 清数据：" + esc(c.wipe || "—"));
-    if (c.n_ev) li.push("冷却中收了他 " + esc(c.n_ev) + " 句当证据");
-    if (c.end) li.push("结案：" + esc(c.end) + (c.closed ? "（" + esc(stamp(c.closed)) + "）" : ""));
-    var quotes = qs.length
-      ? "<div>被引用、代码核实过的原话：</div><ul>" + qs.map(function (q) { return "<li>[#" + esc(q.n) + "] " + esc(stamp(q.t)) + " 「" + esc(q.text) + "」</li>"; }).join("") + "</ul>"
-      : '<div class="fp-muted">没有记下引用的原话（放过 / 没判成的不留原话；删过数据的抹掉了）。</div>';
-    var rts = rt.length
-      ? "<div>每次再审：</div><ul>" + rt.map(function (r) {
-          return "<li>第 " + esc(r.k || "?") + " 次（" + esc(stamp(r.t)) + "）：" +
-            (r.verdict ? "法官判 " + esc(r.verdict) + (r.kind ? "（" + esc(r.kind) + (r.reason ? "：" + esc(r.reason) : "") + "）" : (r.reason ? "（" + esc(r.reason) + "）" : "")) : "法官没判出来") +
-            " · 核实 " + esc(r.n_ok || 0) + " 句 → " + esc(r.result || "") + (r.why ? "（" + esc(r.why) + "）" : "") +
-            (r.friend ? " · 删好友：" + esc(r.friend) : "") + (r.wipe ? " · 清数据：" + esc(r.wipe) : "") +
-            (r.model ? " · 模型 " + esc(r.model) : "") + (r.ms ? " · 用时 " + esc(secs(r.ms)) : "") + "</li>";
-        }).join("") + "</ul>"
-      : "";
-    var tools = c.ref ? '<div class="ct-row">' + F().btn("忘记他（删他的数据）", { op: "forget", ref: c.ref }, { cls: "danger" }) +
-      '<span class="fp-small fp-muted">先给你看会删多少，确认了才删</span></div>' : "";
-    return '<details class="ct-item" data-case="' + esc(c.id) + '"' + (ui.open[String(c.id)] ? " open" : "") + "><summary>" + head + "</summary>" +
-      '<div class="ct-detail"><ul>' + li.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ul>" + quotes + rts + tools + "</div></details>";
-  }
-  function reloadAt(st) { return (st.wheres || {}).reload || "插件卡片底部的刷新图标（重载插件）"; }   // 后端给的（fishkit 的位置表）
-  function renderBlock(el, st, P) {
-    var b = st.block || {}, cooled = b.cooled || {};
-    var h = wordsHelp(P);
-    if (b.broken) h += '<div class="ct-warnbox">拉黑庭的存档' + esc(b.broken) + "：这次只读不写（不立案）。修好或者删掉 block.json，再点" + esc(reloadAt(st)) + "。</div>";
-    h += '<div class="ct-note">冷却中、永久不理的人在「总览」最上面（带「撤销」）。</div>';
-    h += '<div class="ct-h">冷却过</div><div class="ct-note">「清掉」只清「冷却过」（以后从一审开始，不通知他）；「撤销」解除名单、之前的都不算。</div>' +
-      '<div class="ct-list">' + (Object.keys(cooled).map(function (k) {
-        var e = cooled[k];
-        var also = e.also ? "他还在" + e.also + "：「清掉」只清冷却过、不解除" + e.also + "，要解除用「撤销」" : "";
-        var clearBtn = e.also ? P.btn("清掉", null, { why: also }) :
-          P.btn("清掉", { op: "clear_cooled", ref: refOf(e, k) }, { disabled: !!e.also, ask: { title: "清掉他的「冷却过」？", ok: "清掉",
-            lines: ["只清「冷却过」：以后再被立案从一审开始", "不解除永久不理 / 冷却，不记撤销，也不通知他", "要解除名单请用「撤销」"] } });
-        return personRow(k, e, "<span>冷却过 " + esc(e.n || 1) + " 次</span><span>最近一次 " + when(e.last) + "到期</span>" +
-          (e.expired ? '<span class="ct-tag">已过期：再被立案从一审开始</span>' : "") + (e.also ? '<span class="ct-tag bad">也在' + esc(e.also) + "</span>" : ""),
-          [clearBtn, unblockBtn(e, k)], also ? esc(also) : "");
-      }).join("") || '<div class="fp-empty">还没有冷却过的人。</div>') + "</div>";
-    h += '<div class="ct-h">最近的案子</div>' + P.help("点开看：被引用、代码核实过的原话（每句最多 60 字）、法官用的模型和耗时、每次再审的判词，" +
-      "以及删好友 / 清数据的结果（影子模式写「本来会删 / 本来会清」）。", { key: "cases_help" }) +
-      '<div class="ct-list">' + ((b.cases || []).map(caseHtml).join("") || '<div class="fp-empty">还没有案子。</div>') + "</div>";
-    h += '<div class="ct-h">立案记录</div>' + P.help("每次有人（模型 / 管理员）想把谁交给拉黑庭都记一笔，没立成的写原因：是管理员、认 AI 认出是机器人、" +
-      "今天开庭到上限、对不上是谁、这一小时立案到上限、群主 / 群管理员不立案。撤销、清掉也记在这里。", { key: "tries_help" }) +
-      P.table(["时间", "谁立案", "对谁", "结果"], (b.tries || []).slice().reverse().map(function (x) {
-        var kind = x.kind || "其他";
-        var cls = kind === "没立成" ? "bad" : (kind === "立案" || kind === "只冷却" ? "warn" : (kind === "撤销" || kind === "清掉" ? "ok" : ""));
-        var target = x.uid ? who(x) : (x.name ? esc(x.name) + '<span class="fp-muted">（没认出是谁）</span>' : "—");
-        return [{ html: when(x.t) }, x.by || "管理员", { html: target },
-          { html: '<span class="ct-tag ' + cls + '">' + esc(kind) + "</span>" + (x.why_not ? " " + esc(x.why_not) : "") }];
-      }), { empty: "还没有立案记录。", moreKey: "tries", more: function (i) {
-        var x = (b.tries || []).slice().reverse()[i] || {};
-        return (x.why ? "原因：" + esc(x.why) : "") + (x.res ? '<div class="ct-why">' + esc(x.res) + "</div>" : "");
-      } });
-    h += '<div class="ct-h">申诉</div><div class="ct-note">他私聊「/申诉 理由」或加好友时写的话；法庭不审申诉，要撤就点「总览」里的「撤销」。</div>' +
-      '<div class="ct-list">' + ((b.appeals || []).map(function (a) {
-        return '<div class="ct-item"><div class="ct-meta">' + when(a.t) + who(a) + '<span class="ct-tag">' + esc(a.src || "") + "</span>" +
-          (a.case ? "<span>案子 " + esc(a.case) + "</span>" : "") + (a.sent === 0 ? '<span class="ct-tag warn">没私聊通知到管理员</span>' : "") + "</div>" +
-          '<div class="ct-text">「' + esc(a.text || "（没写理由）") + "」</div>" + (a.state ? '<div class="ct-why">当时：' + esc(a.state) + "</div>" : "") + "</div>";
-      }).join("") || '<div class="fp-empty">还没有人申诉。</div>') + "</div>";
-    h += '<div class="ct-h">忘记某个人（删他的数据，两个庭一起删）</div>' + '<div class="ct-forget-box"></div>';
-    el.innerHTML = h;
-    renderForget(el.querySelector(".ct-forget-box"), st, P);
-  }
-  function renderForget(el, st, P) {   // 跟指令「/法庭 忘记」「/纠错 忘记」是同一件事
-    if (!el) return;
-    el.innerHTML = '<div class="ct-note">跟指令「/法庭 忘记」一样：纠错庭里他指出的、关于他的、提到他名字或 QQ 号的教训，他的案子和核对结果；' +
-      "拉黑庭里记的他的话、线索、申诉。永久不理 / 冷却的名单还留着他的号（不然删数据 = 解封），名字、原因、原话抹掉。" +
-      "先给你看会删多少，确认了才删；删了就找不回来。群友也可以自己发「/纠错 忘记我」。</div>" +
-      '<div class="ct-row"><input type="text" class="ct-forget" placeholder="QQ 号或 人#编码" maxlength="20" autocomplete="off" value="' +
-      esc(ui.forget || "") + '">' + '<button type="button" class="danger" data-ct="forget">忘记他（删他的数据）</button></div>';
-  }
-
-  // ───── 纠错庭页签 ─────
-  function lessonHtml(x) {
-    var st = F().st || {}, fact = (x.kind || "事实") === "事实";
-    var body = fact
-      ? (x.when ? esc(x.when) + "：" : "") + "说「" + esc(x.wrong) + "」→ 对的是「" + esc(x.right || "（没写）") + "」"
-      : esc(x.when) + "：要" + esc(x.right);
-    var draft = ui.editing === x.id ? (ui.draft || {}) : {};
-    var form = FIELDS.map(function (f) {
-      var v = draft.hasOwnProperty(f[0]) ? draft[f[0]] : (x[f[0]] || "");
-      return "<label><span>" + f[1] + '</span><input type="text" data-f="' + f[0] + '" data-orig="' + esc(x[f[0]] || "") + '" value="' + esc(v) + '"></label>';
-    }).join("");
-    var lock = st.masked && x.mask_edit;
-    var about = x.about_uid ? who({ uid: x.about_uid, name: x.about_name }) : "";
-    var scopeSel = fact && x.scope ? '<label class="fp-small" title="' + esc(SCOPE_TIP) + '">范围 <select data-ct-scope="' + esc(x.id) + '">' + SCOPES.map(function (s) {
-      return '<option value="' + s + '"' + (s === x.scope ? " selected" : "") + (s === "人" && !x.about_uid ? " disabled" : "") + ">" + s + "</option>";
-    }).join("") + "</select></label>" : "";
-    var aboutBtn = fact && x.about_uid && x.about_ref ? F().btn("清掉附属人", { op: "about_clear", id: x.id, ref: x.about_ref }, { cls: "danger" }) : "";
-    var editBtn = lock ? F().btn("改", null, { why: LOCKED }) : '<button type="button" data-ct="edit" data-id="' + esc(x.id) + '">改</button>';
-    return '<div class="ct-item' + (x.faded ? " faded" : "") + '" data-id="' + esc(x.id) + '"><div class="ct-meta">' +
-      '<span class="ct-tag">' + esc(x.kind || "事实") + "</span>" + (x.faded ? '<span class="ct-tag bad">已淡出</span>' : "") +
-      (fact && x.scope ? '<span class="ct-tag' + (x.scope === "事" ? "" : " warn") + '" title="' + esc(SCOPE_TIP) + '">范围：' + esc(x.scope) +
-        (x.scope === "群" && x.where ? "（" + esc(x.where) + "）" : "") + "</span>" : "") +
-      (about ? "<span>关于 " + about + "</span>" : "") +
-      (x.private ? '<span class="ct-tag">私聊里的</span>' : "") + "<span>" + when(x.last || x.t) + "</span>" +
-      "<span>" + esc(x.n || 1) + " 次 · 给看过 " + esc(x.used || 0) + " 次</span>" +
-      '<span class="who">' + esc(x.src || "") + "</span>" +
-      '<span class="right">' + scopeSel + editBtn + F().menu(F().btn("删", { op: "del", id: x.id }, { cls: "danger" }) + aboutBtn, { key: "more:" + x.id }) + "</span></div>" +
-      '<div class="ct-text">' + body + "</div>" + (x.basis ? '<div class="ct-why">依据：' + esc(x.basis) + "</div>" : "") +
-      (ui.editing === x.id ? '<div class="ct-edit">' + form + '<div class="ct-row"><button type="button" data-ct="save" data-id="' + esc(x.id) + '">保存</button>' +
-        '<button type="button" data-ct="cancel">算了</button><span class="fp-small fp-muted">只存改过的那几项</span></div></div>' : "") + "</div>";
-  }
-  function webHtml(w) {
-    if (!w) return "";
-    if (!w.q) return '<div class="ct-why">上网查：没查（' + esc(w.why || "") + "）</div>";
-    var used = w.used ? "带上了 " + esc(w.n) + " 条" + (w.judge ? "（判断模型说：" + esc(w.judge) + "）" : "") +
-      ((w.top || []).length ? "：" + (w.top || []).map(function (t) { return "「" + esc(t) + "」"; }).join("") : "") : "没带上（" + esc(w.why || "") + "）";
-    return '<div class="ct-why">上网查「' + esc(w.q) + "」→ " + used + (w.ms ? " · " + esc(w.ms) + " 毫秒" : "") + "</div>";
-  }
-  function renderFix(el, st, P) {
-    var w = st.web || {}, lv = st.lessons || {};
-    var h = "";
-    if (w.on && !w.ready) h += '<div class="ct-warnbox">开了「核对时上网查」，但是' + esc(w.why || "AstrBot 的网页搜索用不了") + "：先不上网查，照常核对（去哪改看最上面「体检明细」）。</div>";
-    h += '<div class="ct-h">教训</div>' + P.help("真错了才记（判断模型核对过、它确实错了；或者验证程序那种场合连着没过）。同一件事会合并；" +
-      (lv.lesson_days == null ? "-" : lv.lesson_days) + " 天没碰到、没用到就淡出（淡出的不再给模型看）。每一条都能改、能删（删要再确认一次）。" +
-      "范围：" + SCOPE_TIP + "。范围是判断模型核对时定的，拿不准就是「事」；可以在这里改，也能清掉附属人（清之前再确认一次）。", { key: "lessons_help" }) +
-      '<div class="ct-list">' + ((lv.lessons || []).map(lessonHtml).join("") ||
-        '<div class="fp-empty">还没有教训。有人指出它说错了、核对下来它确实错了，就会记一条。</div>') + "</div>";
-    h += '<div class="ct-h">最近的核对</div><div class="ct-list">' + ((st.cases || []).map(function (r) {
-      var ck = r.check || null;
-      var res = ck ? (ck.real ? ("核对：" + esc(ck.verdict) + (ck.right ? "，对的是「" + esc(ck.right) + "」" : "")) : "核对：不算纠正") : "没核对";
-      return '<div class="ct-item"><div class="ct-meta">' + when(r.t) + "<span>" + esc(r.where || "") + "</span>" +
-        who(r) + (r.admin ? "<span>（管理员）</span>" : "") +
-        '<span class="ct-tag">' + esc(r.kind || "") + "</span>" + '<span class="ct-tag">' + esc(r.inst || "") + "</span>" +
-        (ck && ck.real && ck.verdict === "错了" ? '<span class="ct-tag bad">确实错了</span>' : "") +
-        (ck && ck.real && ck.verdict === "没错" ? '<span class="ct-tag ok">没说错</span>' : "") +
-        (r.given ? '<span class="ct-tag">给模型看过</span>' : "") + (r.stance ? '<span class="ct-tag">它' + esc(r.stance) + "</span>" : "") +
-        '</div><div class="ct-text">他说：「' + esc(r.his) + "」</div>" +
-        '<div class="ct-why">质疑的是它这句：「' + esc(r.her) + "」 · " + res + (ck && ck.basis ? "（" + esc(ck.basis) + "）" : "") + "</div>" +
-        webHtml(r.web) + "</div>";
-    }).join("") || '<div class="fp-empty">最近没有人说它说错了。</div>') + "</div>";
-    h += '<div class="ct-h">格式 / 验证要求</div><div class="ct-list">' + ((st.live || []).map(function (r) {
-      return '<div class="ct-item"><div class="ct-meta"><span>' + esc(r.where || "") + "</span>" + who(r) +
-        "<span>没过 " + esc(r.fails) + " 次</span>" + (r.con ? '<span class="ct-tag">' + esc(r.con) + "</span>" : "") +
-        (r.stop_left ? '<span class="ct-tag bad">停着，还有 ' + Math.ceil(r.stop_left / 60) + " 分钟</span>" : "") +
-        '<span class="right">' + P.btn("解除", { op: "clear", ref: r.ref || "", cref: r.cref || "" }) + "</span></div>" +
-        '<div class="ct-text">最后一次：' + esc(r.last || "") + "</div></div>";
-    }).join("") || '<div class="fp-empty">现在没有在纠错的（验证程序判它没过才会有）。</div>') +
-      (st.events || []).map(function (e) {
-        return '<div class="ct-item"><div class="ct-meta">' + when(e.t) + "<span>" + esc(e.where || "") + "</span>" + who(e) +
-          '<span class="ct-tag">' + esc(e.kind) + '</span></div><div class="ct-text">' + esc(e.text) + "</div></div>";
-      }).join("") + "</div>";
-    el.innerHTML = h;
-  }
-
-  // ───── 「这一阵」的按钮（外壳画：范围 = 所有群 / 见过的群 / 私聊，时长 1～24 小时或到明早 8 点）─────
+  // ───── 「这一阵」的两个按钮：只做收紧（先不立案 / 先别核对），到点自己恢复 ─────
+  function reloadAt(st) { return (st.wheres || {}).reload || "插件卡片底部的刷新图标（重载插件）"; }
   function holdAsk(word) {
     return function (body, scopeText) {
       if (body.scope !== "*") return null;
-      var t = body.until === "morning" ? "到明早 8 点" : (Number(body.hours || 0) < 1 ? Math.round(Number(body.hours) * 60) + " 分钟" : body.hours + " 小时");
+      var t = body.until === "morning" ? "到明早 8 点" :
+        (Number(body.hours || 0) < 1 ? Math.round(Number(body.hours) * 60) + " 分钟" : body.hours + " 小时");
       return { title: "所有群都「" + word + "」" + t + "？", ok: "所有群都" + word,
-        lines: [word === "先不立案" ? "这段时间模型拿不到立案工具；已经在名单上的人照旧挡，管理员「/法庭 立案」照常。"
-          : "这段时间有人说它错了照样立案、记一笔，只是不调模型核对（不花钱）。", "到点自己恢复；在下面「现在临时生效的」里能撤销。"] };
+        lines: [word === "先不立案"
+          ? "这段时间模型拿不到立案工具；已经在名单上的人照旧挡，管理员「/法庭 立案」照常。"
+          : "这段时间有人说它错了照样立案、记一笔，只是不调模型核对（不花钱）。",
+          "到点自己恢复；在「这一阵」下面「现在临时生效的」里能撤销。"] };
     };
   }
   function holdButtons(st) {
     var b = st.block || {}, wh = st.wheres || {};
     var noFile = st.all === false ? "「开启 鱼力max · 法庭」关着：本来就什么都不做" :
-      (!b.enabled ? "拉黑庭关着：本来就不立案（" + (wh.block || "") + "）" : (!b.model_file ? "「模型能自己立案」关着：模型本来就立不了案" : ""));
+      (!b.enabled ? "拉黑庭关着：本来就不立案（" + (wh.block || "") + "）" :
+        (!b.model_file ? "「模型能自己立案」关着：模型本来就立不了案" : ""));
     var noCheck = st.all === false ? "「开启 鱼力max · 法庭」关着：本来就什么都不做" :
-      (!st.enabled ? "纠错庭关着：本来就不核对（" + (wh.fixup || "") + "）" : (!st.court || !st.check ? "纠错庭现在本来就不核对（「有人指出说错了 → 立案」或「立案后让判断模型核对」关着）" : ""));
+      (!st.enabled ? "纠错庭关着：本来就不核对（" + (wh.fixup || "") + "）" :
+        (!st.court || !st.check ? "纠错庭现在本来就不核对（「有人指出说错了 → 立案」或「立案后让判断模型核对」关着）" : ""));
     return [
       { label: "先不立案", kind: "nofile", why: noFile, ask: holdAsk("先不立案") },
       { label: "先别核对", kind: "nocheck", why: noCheck, ask: holdAsk("先别核对") }
     ];
   }
 
-  // ───── 本插件自己处理的点击：改教训（就地展开）、保存、算了、忘记某个人（手填号码）─────
-  function onClick(ev, P) {
-    var b = ev.target && ev.target.closest ? ev.target.closest("[data-ct]") : null;
-    if (!b || b.disabled) return false;
-    var op = b.getAttribute("data-ct");
-    if (op === "edit") { ui.editing = b.getAttribute("data-id"); ui.draft = {}; P.reload(); return true; }
-    if (op === "cancel") { ui.editing = null; ui.draft = {}; P.reload(); return true; }
-    if (op === "save") {
-      var item = b.closest(".ct-item"), id = b.getAttribute("data-id"), fields = {};
-      Array.prototype.forEach.call(item.querySelectorAll("input[data-f]"), function (i) {
-        if (i.value !== i.getAttribute("data-orig")) fields[i.getAttribute("data-f")] = i.value;
-      });
-      if (!Object.keys(fields).length) { ui.editing = null; ui.draft = {}; P.toast("没改什么。"); P.reload(); return true; }
-      P.act({ op: "edit", id: id, fields: fields }, b).then(function (d) { if (d && d.block) { ui.editing = null; ui.draft = {}; P.reload(); } });
-      return true;
-    }
-    if (op === "forget") {
-      var inp = document.querySelector(".ct-forget"), raw = String((inp && inp.value) || "").trim();
-      if (!raw) { P.toast("先填 QQ 号或者 人#编码。", true); return true; }
-      P.act({ op: "forget", uid: raw }, b).then(function (d) { if (d && d.block) { ui.forget = ""; if (inp) inp.value = ""; } });
-      return true;
-    }
-    return false;
-  }
-  document.addEventListener("input", function (ev) {   // 改了一半的字记在这一页里：轮询重画时照样在
-    var i = ev.target;
-    if (i && i.getAttribute && i.getAttribute("data-f") && ui.editing) ui.draft[i.getAttribute("data-f")] = i.value;
-    if (i && i.classList && i.classList.contains("ct-forget")) ui.forget = i.value;
-  });
-  document.addEventListener("change", function (ev) {  // 改教训的范围：立即生效、改得回来（「人」要有附属人）
-    var s = ev.target;
-    if (!s || !s.getAttribute || !s.getAttribute("data-ct-scope")) return;
-    F().act({ op: "scope", id: s.getAttribute("data-ct-scope"), scope: s.value }, s);
-  });
-  document.addEventListener("toggle", function (ev) {  // 案子展开 / 收起：记在这一页里（重画时照旧开着）
-    var d = ev.target;
-    if (d && d.getAttribute && d.getAttribute("data-case")) ui.open[d.getAttribute("data-case")] = d.open;
-  }, true);
-
-  if (!window.FishPanel) {   // fishkit_panel.js 没加载上（文件缺了 / 被拦了）：至少说一句人话
-    document.body.textContent = "面板脚本 fishkit_panel.js 没加载上：插件卡片底部最右的「⋯」→「重新安装」，或者到插件的 GitHub 页面反馈。";
-    return;
-  }
-  window.FishPanel.mount({
+  CP.mount({
     name: "法庭",
     plugin: "astrbot_plugin_fatfish_court",
     repo: "github.com/Vegra85/astrbot_plugin_fatfish_court",
     poll: 15,
     confirmField: "code",   // 撤销、删教训、忘记某个人、清掉附属人：后端回 {confirm: {code, title, lines, sec}}，带 code 再调一次才执行
-    enabled: function (st) { return st.all; },   // 总开关（court.enabled）关着 → 顶栏「· 已停用」
+    enabled: function (st) { return st.all; },   // 总开关（court.enabled）关着 → 侧栏「已停用」
     stats: function (st) {
       var c = st.cards || {};
       return ["冷却中 " + n0(c.cooling) + " 个", "永久不理 " + n0(c.blocked) + " 个"];
@@ -450,17 +81,10 @@
       buttons: holdButtons,
       empty: "现在没有临时设置，全按配置走。"
     },
-    main: { title: "现在不理的人", render: renderMain },
-    folds: [
-      { key: "today", title: todayTitle, render: renderToday },
-      { key: "changed", title: changedTitle, render: renderChanged }
-    ],
-    tabs: [
-      { key: "block", title: "拉黑庭", render: renderBlock },
-      { key: "fix", title: "纠错庭", render: renderFix }
-    ],
-    debug: { title: "排查用（面板操作记录、上次试判）", render: renderDebug },
-    onClick: onClick,
+    debug: {
+      title: "排查用（面板操作记录、上次试判）",
+      export: { endpoint: "export", params: {}, filename: "fatfish_court_排障信息.json", label: "导出排障信息（打过码）" }
+    },
     isState: function (d) { return !!(d && d.block); }
   });
 })();

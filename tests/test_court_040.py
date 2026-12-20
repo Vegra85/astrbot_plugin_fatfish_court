@@ -415,6 +415,46 @@ def mkreq(tools=()):
                                  func_tool=Tools(tools))
 
 
+# ═══════════════ 假的 LivingMemory（「/法庭 记忆」用：认得出、能把名单镜过去就够了）═══════════════
+class LmEngine:
+    """假的 LM 记忆引擎：只有 /法庭 记忆 这一条路要用的几个 async 方法"""
+
+    def __init__(self):
+        self.docs = {}
+        self.seq = 1
+
+    async def add_memory(self, content, session_id=None, persona_id=None, importance=0.5, metadata=None, **kw):
+        mid = self.seq
+        self.seq += 1
+        meta = dict(metadata or {})
+        meta.setdefault("status", "active")
+        self.docs[mid] = {"text": str(content), "metadata": meta}
+        return mid
+
+    async def update_memory(self, memory_id, updates):
+        return True
+
+    async def delete_memory(self, memory_id):
+        return self.docs.pop(int(memory_id), None) is not None
+
+    async def get_memory(self, memory_id):
+        d = self.docs.get(int(memory_id))
+        return None if d is None else {"id": int(memory_id), "text": d["text"], "metadata": dict(d["metadata"])}
+
+    async def search_memories(self, query, k=5, session_id=None, persona_id=None, **kw):
+        return []
+
+
+def lm_md(engine, *, version="2.18.1", failed=False):
+    """假的 StarMetadata（LivingMemory：metadata.yaml 的 name / display_name）+ 假 star_cls / initializer"""
+    ini = types.SimpleNamespace(memory_engine=engine, is_initialized=True, is_failed=failed)
+    cls = types.SimpleNamespace(initializer=ini, memory_engine=None, config_manager=None)
+    return types.SimpleNamespace(name="astrbot_plugin_livingmemory", display_name="LivingMemory",
+                                 root_dir_name="astrbot_plugin_livingmemory", module_path="data.plugins.astrbot_plugin_livingmemory",
+                                 version=version, activated=True, star_cls=cls,
+                                 plugin_id="lxfight/astrbot_plugin_livingmemory")
+
+
 async def main_tests():
     # ── ① 立案对象 ──
     print("\n[① 立案对象：只认一字不差的；子串 / 好几个人 / 以前的名片 → 不立案]")
@@ -618,7 +658,7 @@ async def main_tests():
           "面板 m=clear_cooled：永久不理的人 → 不清，说原因（还是永久不理）", r1)
     check(r2.get("status") == "ok" and "清掉了" in r2["data"]["msg"] and D not in st9.d["cooled"] and r3.get("status") == "error",
           "面板 m=clear_cooled：只冷却过的 → 清掉；没填号 → 报错", (r2.get("status"), r3))
-    html = (d / "views" / "panel" / "index.html").read_text(encoding="utf-8")
+    html = (d / "views" / "panel" / "court_pages_b.js").read_text(encoding="utf-8")  # v0.6.0：拉黑庭这一页在 court_pages_b.js 里
     check('P.btn("清掉", { op: "clear_cooled"' in html and "不解除永久不理" in html and "清掉" in html,
           "面板「冷却过」那栏的「清掉」发 op=clear_cooled（先问一句，确认框写明不解除永久不理）")
 
@@ -762,6 +802,63 @@ async def main_tests():
     check("每人每小时最多让模型立 2 次" in stx and "开庭到上限以后不立案" in stx and "QQ 群主 / 群管理员只走一审、不会被删除" in stx
           and "60 天内有效" in stx and "加群申请和通知交给别的插件" in stx and not LONG.search(stx),
           "「/法庭 状态」写明这几条规矩（没有号码）", stx)
+
+    # ── ⑪ /法庭 记忆（v0.6.0 十二.5）──
+    print("\n[⑪ /法庭 记忆：四种状态各一句话；没装 LM 说清法庭照常工作；只给管理员、30 秒一次]")
+
+    async def mem_text(s_):
+        return "\n".join(map(str, await fa.run(s_.court_memory(ev(ADMIN, "法庭 记忆", gid="")))))
+
+    _, s_miss = mkstar()
+    t_miss = await mem_text(s_miss)
+    check("记忆联动：没装 LivingMemory：法庭照常工作，只是不往外同步记忆" in t_miss
+          and "插件市场" in t_miss and not LONG.search(t_miss),
+          "没装 LM：第一行「没装 LivingMemory：法庭照常工作，只是不往外同步记忆」，并说清去哪儿装（没有号码）", t_miss)
+
+    _, s_off = mkstar({"memory": {"enabled": False}})
+    t_off = await mem_text(s_off)
+    check(t_off.startswith("记忆联动关着（") and "记忆联动" in t_off and not LONG.search(t_off),
+          "配置里关着：第一行「记忆联动关着（去哪改那句）」", t_off)
+
+    eng = LmEngine()
+    md_ok = lm_md(eng)
+    _, s_ok = mkstar()
+    s_ok.store.start_cool(B, NB, "一直骂", GU1, now=time.time(), hours=1)
+    s_ok.context.get_registered_star = lambda name, _m=md_ok: _m
+    s_ok.context.get_all_stars = lambda: [md_ok]
+    await s_ok.memory.sync()
+    t_ok = await mem_text(s_ok)
+    mv_ok = s_ok._mem_view()
+    check("记忆联动：已连上 LivingMemory v2.18.1（直连它的记忆引擎）" in t_ok
+          and f"已镜像 {mv_ok['counts']['mirrored_blocks'] + mv_ok['counts']['mirrored_lessons']} 条" in t_ok
+          and "待同步 0" in t_ok and "上次同步" in t_ok
+          and "写到哪儿：按会话（LivingMemory 的默认设置）：名单写在案发那个会话和他自己的私聊" in t_ok
+          and "面板「记忆联动」页能召回、能立即同步。" in t_ok
+          and "没拿到会话人格" in t_ok and not LONG.search(t_ok) and not any(n in t_ok for n in (NA, NB, B)),
+          "连上 LM：第一行写版本 + 「直连它的记忆引擎」，接着已镜像几条（名单 / 教训）、待同步 / 失败 / 上次同步、"
+          "写到哪儿、桥写的实话每条一行、最后一句指面板；全程没有号码、名字", t_ok)
+    check(t_ok.splitlines()[-1] == "面板「记忆联动」页能召回、能立即同步。" and len(t_ok.splitlines()) >= 5,
+          "一段多行：最后一行是面板那句（notes 每条一行，在它前面）", t_ok.splitlines())
+
+    _, s_err = mkstar()
+    s_err.context.get_registered_star = lambda name, _m=lm_md(None, failed=True): _m
+    s_err.context.get_all_stars = lambda: []
+    t_err = await mem_text(s_err)
+    check(t_err.startswith("记忆联动：没同步成：") and "Embedding" in t_err and "已镜像" in t_err and not LONG.search(t_err),
+          "初始化失败（没配 Embedding Provider）：第一行「没同步成：<原因>」，后面照旧列数", t_err)
+
+    s_ok._ck_gate.at.clear()
+    e1 = ev(ADMIN, "法庭 记忆", gid="")
+    o1 = await fa.run(s_ok.court_memory(e1))
+    e2 = ev(ADMIN, "法庭 记忆", gid="")
+    o2 = await fa.run(s_ok.court_memory(e2))
+    check(o1 and not o2 and e2.stopped, "节流：同一个人 30 秒里发第二次 → 不再回（跟 /法庭 体检 同一套）", (o1, o2))
+    src_main = (d / "main.py").read_text(encoding="utf-8")
+    check(re.search(r'@filter\.permission_type\(filter\.PermissionType\.ADMIN\)\s*\n\s*@court_cmd\.command\("记忆"\)', src_main) is not None,
+          "「/法庭 记忆」跟别的子指令一样只给 AstrBot 管理员（ADMIN 权限装饰器）")
+    check('f" · 记忆（跟 LivingMemory 同步到哪了）"' in src_main, "「/法庭」的帮助那一行里加了「记忆」")
+    for s_ in (s_miss, s_off, s_ok, s_err):
+        await drain(s_)
 
     for s_ in STARS:
         try:

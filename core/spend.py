@@ -5,7 +5,9 @@
 记账用 fishkit 的 CostLedger：按天 × 用途 × 模型记次数和 token，存进 state.json（外壳给 fishkit 的 JsonStore），重启不丢；
 「今天」跟 AstrBot 的时区走（外壳给 clock.FK）。fishkit 1.1.1 的 guarded_llm 失败照扣、没有熔断，这一层补上：
   take(用途, daily_max, hourly_max, scope)：同步的「查熔断 → 查上限 → reserve」，中间没有 await —— asyncio 里并发 20 个也不超上限。
-      daily_max ≤ 0 → 不调（「每天最多 0 次」= 不调；真要不限得 unlimited=True）；hourly_max：None = 不按小时限、≤ 0 = 不调；
+      daily_max：None 或负数（-1 及以下）= 不限每天次数（v0.6.0：面板「每天上限」里 -1 就是不限；熔断、每小时上限照旧管）；
+      0 = 不调（「每天最多 0 次」）；正整数 = 每天最多这么多次。unlimited=True 跟给 None / 负数一个意思（老参数，留着）。
+      hourly_max：None = 不按小时限、≤ 0 = 不调；
       scope：按谁分开算每小时的那个窗口（核对：masker.key("u", 号)），窗口跟账本一起落盘
   ok(票, model, resp)：调成了（模型回了话；回的能不能用是调用方的事）→ 拿得到 usage（TokenUsage / raw_completion.usage）按它记 token；
       拿不到的只记次数（nou 记一笔，花费页写「拿不到 token 数」）；这个用途连着失败的次数清零、熔断解除
@@ -176,7 +178,11 @@ class Spend:
         return u if u > self._t(now) else 0.0
 
     def take(self, use, *, daily_max=0, hourly_max=None, scope="", unlimited=False, now=None):
-        """要调模型之前（同步的，中间没有 await）→ (Ticket, "", False) / (None, 不调的原因, 这个原因今天第一次吗)"""
+        """要调模型之前（同步的，中间没有 await）→ (Ticket, "", False) / (None, 不调的原因, 这个原因今天第一次吗)
+
+        daily_max：None 或负数（-1 及以下）= 不限每天次数（v0.6.0：面板每天上限填 -1 就是不限；熔断、每小时上限照旧管）；
+        0 = 不调（「每天最多 0 次」）；正整数 = 每天最多这么多次；认不出的值照 0（不调，宁可少调）。unlimited=True 同不限。
+        daily_max 是不限时 reserve(daily_max=0)：fishkit 账本里 0 就是「不限」。"""
         use, scope = str(use), str(scope or "")
         now = self._t(now)
         until = self.breaker(use, now)
@@ -186,9 +192,16 @@ class Spend:
                 f"「{use}」连着失败 {FAIL_MAX} 次，先停到 {self._hm(until)}（先停 {COOL_SEC // 60} 分钟，到点自动恢复）",
                 self.say_once(use, "brk", now),
             )
-        dm = 0 if unlimited else _int(daily_max)
-        if not unlimited and dm <= 0:
-            return None, f"「{use}」每天最多 0 次：不调", self.say_once(use, "zero", now)
+        dm = 0  # 0 = 不查每天上限（fishkit 账本里就是「不限」）
+        if not unlimited:
+            if daily_max is None:
+                dm = 0
+            else:
+                dm = _int(daily_max)
+                if dm < 0:  # -1 及以下 = 不限（夹到边上：核心这一层也认，不只靠 main.py 的 CLAMP）
+                    dm = 0
+                elif dm == 0:
+                    return None, f"「{use}」每天最多 0 次：不调", self.say_once(use, "zero", now)
         hmax = None if hourly_max is None else _int(hourly_max)
         who = "这个人" if scope else ""
         if hmax is not None and hmax <= 0:
@@ -307,7 +320,8 @@ class Spend:
     def line(self, uses=None, limits=None, now=None):
         """指令回复（/纠错、/法庭 状态）里的一行：
         「花费（今天，只算法庭自己调的模型）：核对 3 次（上限 200）、重写 0 次（上限 30）· 约 1.2千 token（缓存 40%）」
-        次数、token 用 fmt_count，上限最多 4 位数：这一行不会出现 5 位以上的数（日志兜底、隐私守护都看这个）"""
+        次数、token 用 fmt_count，上限最多 4 位数：这一行不会出现 5 位以上的数（日志兜底、隐私守护都看这个）。
+        limits 里给 None 或负数 = 不限（v0.6.0）：写「（不限）」，不写「上限 0：不调」"""
         now = self._t(now)
         limits = limits or {}
         parts, tok, hit, inp, fail, nou = [], 0, 0, 0, 0, 0
@@ -317,8 +331,14 @@ class Spend:
             if lim is None and not (b["calls"] or b["fail"]):
                 continue
             p = f"{u} {fk.fmt_count(b['calls'])} 次"
-            if lim is not None:
-                p += f"（上限 {min(9999, _int(lim))}）" if _int(lim) > 0 else "（上限 0：不调）"
+            if lim is not None or u in limits:  # u in limits + None = 明确说「不限」（v0.6.0）；没给这一项就不写上限
+                n_lim = _int(lim) if lim is not None else 0
+                if lim is None or n_lim < 0:  # None / -1 及以下 = 不限
+                    p += "（不限）"
+                elif n_lim > 0:
+                    p += f"（上限 {min(9999, n_lim)}）"
+                else:
+                    p += "（上限 0：不调）"
             parts.append(p)
             tok += b["in"] + b["hit"] + b["out"]
             hit += b["hit"]

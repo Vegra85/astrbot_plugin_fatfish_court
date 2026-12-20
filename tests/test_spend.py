@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """花费账本 + 状态落盘（court-23 / 统一做法一.3、一.5）的单测（不用装 AstrBot、不连外网，几秒钟）：python tests/test_spend.py [插件目录 默认上一层]
 查：① core/spend.py：先占名额（take 在调用之前，并发 20 个也不超上限）；失败不扣（超时 / 抛错 / role=err 退回名额、记失败数）；
-     同一用途连着失败 5 次熔断 10 分钟、到点恢复、每个用途分开；到上限 / 熔断每天只说一次；每天 0 次 = 不调；按人每小时；
+     同一用途连着失败 5 次熔断 10 分钟、到点恢复、每个用途分开；到上限 / 熔断每天只说一次；每天 0 次 = 不调；
+     每天上限 -1 / 负数 / None = 不限（v0.6.0；熔断、每小时上限照旧管）、unlimited=True 照旧；按人每小时；
      按 usage 记 token（TokenUsage / DeepSeek 原始返回），拿不到只记次数；状态那一行没有 5 位以上的数；账本落盘重启不丢
   ② 到上限 / 熔断后的退路：核对 → 只立案不核对；重写 → 不重写（照旧「这条不发」）；法官 → 一审 / 二审按没判成从轻放过、再审不动 —— 只会更轻；
      试判不吃法官的名额
@@ -131,7 +132,7 @@ check(S5.today("核对", now=T)["calls"] == 0 and S5.today("核对", now=T)["fai
 
 S6 = sp.Spend(None)
 tz0, wz0, sz0 = S6.take("重写", daily_max=0, now=T)
-check(tz0 is None and "0 次" in wz0 and sz0, "每天最多 0 次 = 不调（真要不限得显式说 unlimited）", wz0)
+check(tz0 is None and "0 次" in wz0 and sz0, "每天最多 0 次 = 不调（要不限得给 -1 / None / unlimited=True）", wz0)
 check(S6.take("试判", unlimited=True, now=T)[0] is not None, "unlimited=True：不限次数（试判；开关和上限批 7 接）")
 th = [S6.take("核对", daily_max=100, hourly_max=2, scope="u:aaa", now=T + i)[0] for i in range(3)]
 tb = S6.take("核对", daily_max=100, hourly_max=2, scope="u:bbb", now=T + 3)[0]
@@ -141,6 +142,30 @@ check(S6.take("核对", daily_max=100, hourly_max=2, scope="u:aaa", now=T + 5)[0
       "失败退回的也包括这个人这一小时的窗口（失败不扣）")
 check(S6.take("核对", daily_max=100, hourly_max=0, scope="u:ccc", now=T)[0] is None, "每人每小时最多 0 次 = 不调（跟以前一样）")
 check(S6.take("核对", daily_max=100, hourly_max=2, scope="u:aaa", now=T + 3700)[0] is not None, "过了一小时：这个人又能核对了")
+
+# ── v0.6.0：面板「每天上限」-1 = 不限（None / 负数都按不限算；0 照旧不调；不限时熔断 / 每小时上限照旧管）──
+S9 = sp.Spend(None)
+many = [S9.take("法官", daily_max=-1, now=T)[0] for _ in range(1000)]
+check(all(x is not None for x in many) and S9.ledger.used("法官", now=T) == 1000,
+      "每天上限 -1 = 不限：调 1000 次都不拦（面板「每天上限」填 -1）", S9.ledger.used("法官", now=T))
+check(all(S9.take("核对", daily_max=v, now=T)[0] is not None for v in (-5, -99)),
+      "小于 -1 的数按不限算（夹到边上：负的只当不限，不会变成不调）")
+check(S9.take("重写", daily_max=None, now=T)[0] is not None, "每天上限 None（main.py 那边把负数换成 None）也是不限")
+t0_ = S9.take("重写", daily_max=0, now=T)
+check(t0_[0] is None and "0 次" in t0_[1], "0 照旧 = 不调（每天最多 0 次）", t0_)
+check(S9.take("试判", unlimited=True, now=T)[0] is not None, "unlimited=True 照旧（老参数留着）")
+S9b = sp.Spend(None)
+for i in range(5):
+    S9b.fail(S9b.take("法官", daily_max=None, now=T + i)[0], why="RuntimeError", now=T + i)
+t9, w9, s9 = S9b.take("法官", daily_max=None, now=T + 6)
+check(t9 is None and "先停 10 分钟" in w9 and s9, "不限的时候熔断照旧管：连着失败 5 次 → 先停 10 分钟（不给票）", w9)
+S9c = sp.Spend(None)
+h9 = [S9c.take("核对", daily_max=-1, hourly_max=2, scope="u:aaa", now=T + i)[0] for i in range(3)]
+check(h9[0] and h9[1] and h9[2] is None, "不限的时候每小时上限照旧管：同一个人一小时 2 次，第 3 次不给")
+S9.ok(S9.take("法官", daily_max=-1, now=T)[0], model="m")
+ln9 = S9.line(("法官",), {"法官": None}, now=T)
+check("（不限）" in ln9 and "上限 0" not in ln9, "状态那一行：上限是不限 → 写「（不限）」，不写「上限 0：不调」", ln9)
+check("（不限）" in S9.line(("法官",), {"法官": -1}, now=T), "状态那一行：上限填 -1 也写「（不限）」")
 
 S7 = sp.Spend(None)
 S7.ok(S7.take("法官", daily_max=10, now=T)[0], model="deepseek-pro", resp=resp_with())

@@ -126,6 +126,16 @@ v0.5.0（11-30，统一做法十：面板瘦身、跟 AstrBot 自带的不重复
     state 认 fresh=1（外壳打开「显示完整号码」那一下）、不再带「哪里不对」表
   配置页：最外层「还要调别的」下拉框（show_section：总开关和排障 / 冒充核对 / 申诉）；老的 court.show_advanced、价格三项 invisible；
     纠错庭 / 拉黑庭组里的开关叫「显示高级项」。指令 / 钩子的 docstring 只留一句给人看的话（AstrBot 插件详情页会显示）
+v0.6.0（12-19，统一做法十二：面板换外观、插件更好用、跟 LivingMemory 联动）：
+  面板换外观：views/panel/index.html 只引 court_panel.js（新外壳 window.CourtPanel，fork 自 fishkit_panel.js，DOM 和样式全重写），
+    页面拆成 court_pages_a.js（01 控制台 / 02 总览 / 04 运行监控 / 05 案件队列）/ court_pages_b.js（06 拉黑庭 / 07 教训库 /
+    08 记忆联动 / 09 花费 / 10 设置）；后台 state 多带 kpi（20 个数）、trend（14 天趋势）、health（系统健康）、conf_panel
+    （面板「快捷设置」的整张可改清单）、memory（记忆联动，下一轮接上）
+  更好用：GET cases（案件队列的检索接口：服务端按搜索词 / 阶段 / 结果筛，每页 20 条 —— 因为 store.view() 的 cases 只给最近 30 条，
+    队列页要能翻到全部〔最多 200 条〕）；GET export（桥的 download 拿走的排障包 JSON，打了码）；POST action 新 op
+    unblock_many（案件队列的批量撤销：预览 → 60 秒确认码 → 逐个撤销，每人记一条打码的审计）
+  记忆联动（memory 组：enabled / lessons / plugin_name）：读在 _mcfg；这一轮只读配置、给面板和体检用，MemoryBridge（core/memory.py）
+    的接线在下一轮（BE-INT-2）；没装 LivingMemory 时法庭照常工作
 """
 
 import asyncio
@@ -149,7 +159,8 @@ from astrbot.api.star import Context, Star, StarTools
 import astrbot.api.message_components as Comp
 
 from . import fishkit as fk
-from .core import checkup, clock, impostor, selftest, websearch
+from .core import checkup, clock, impostor, panel_data as pd, selftest, websearch
+from .core import memory as memory_mod
 from .core import yields as yl
 from .core.angel import release_angel
 from .core.block_flow import (
@@ -209,7 +220,7 @@ except Exception:
 
 PLUGIN_NAME = "astrbot_plugin_fatfish_court"
 # 不带 v（日志、体检、面板自己加「v」）；跟 metadata.yaml 的 version、CHANGELOG 第一节一起改（tests/test_contract.py、test_docs.py 对）
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 TAG = "[纠错]"  # 纠错庭的日志（跟原来的纠错插件一样）
 BTAG = "[法庭]"  # 拉黑庭 / 冒充核对 / 申诉的日志
 AIGUARD = "astrbot_plugin_fatfish_aiguard"
@@ -349,11 +360,28 @@ PANEL_AT = fk.panel_where(DISPLAY, plugin=PLUGIN_NAME)["text"]  # 「WebUI 左�
 CONF_PANEL = {
     "block.judge_provider_id": {}, "fixup.judge_provider_id": {},
     "court.enabled": {}, "block.enabled": {}, "block.model_file": {}, "block.group": {},
-    "block.judge_daily_max": {"min": 0, "max": 9999}, "block.dryrun_daily": {"min": 0, "max": 999},
-    "block.selftest_daily": {"min": 0, "max": 9999}, "fixup.judge_daily_max": {"min": 0, "max": 9999},
-    "fixup.rewrite_daily_max": {"min": 0, "max": 9999}, "fixup.web_daily_max": {"min": 0, "max": 9999},
+    # v0.6.0：这六项（每天上限）下面写成 -1 = 不限，所以面板输入框的下限是 -1（以前是 0，-1 填不进去）
+    "block.judge_daily_max": {"min": -1, "max": 9999}, "block.dryrun_daily": {"min": -1, "max": 999},
+    "block.selftest_daily": {"min": -1, "max": 9999}, "fixup.judge_daily_max": {"min": -1, "max": 9999},
+    "fixup.rewrite_daily_max": {"min": -1, "max": 9999}, "fixup.web_daily_max": {"min": -1, "max": 9999},
+    # v0.6.0（十二.5）：记忆联动的两个开关（08 记忆联动、10 设置页的「快捷设置」里画）
+    "memory.enabled": {}, "memory.lessons": {},
 }
 CTL_OPS = ("set_conf", "conf_ack", "hold", "unhold")  # 面板改配置、「这一阵」（十一.3、十一.4）：都撤得回，不要确认码
+# v0.6.0：面板「每天上限」里填 -1 = 不限的六项（面板存的、接口给的、体检写的都只看这几项换算成 None；
+#   block.court_daily（每天开庭）、block.delete_daily、fixup.judge_hourly_per_user 这些保护性的上限不在里面，0 就是 0）
+UNLIM_KEYS = ("block.judge_daily_max", "block.dryrun_daily", "block.selftest_daily",
+              "fixup.judge_daily_max", "fixup.rewrite_daily_max", "fixup.web_daily_max")
+# v0.6.0（十二.4）：目标是一批人的写操作（案件队列的「批量撤销」）—— 自己一套白名单，不混进 WEB_OPS（老接口 m 不认它）
+BATCH_OPS = ("unblock_many",)
+BATCH_MAX = 50  # 一次最多撤销几个人（再多让管理员分几次）
+# v0.6.0（十二.5）：记忆联动的手动操作（面板「记忆联动」页 / 立即同步）；只动 LivingMemory，不动本地存档
+MEM_OPS = ("lm_sync", "lm_search", "lm_recall")
+MEM_CLOSE_SEC = 3.0  # 关插件时等记忆联动收尾最多几秒（别把关闭流程卡死）
+MEM_SYNC_WAIT = 45.0  # 面板「立即同步 / 全量重新同步」最多等多久（桥自己一轮 30 秒就到点；这儿再兜一层，别让面板请求一直挂着）
+CASE_PAGE = 20  # 案件队列一页几条（GET cases）
+# GET cases 的搜索词匹配这几项（打码以后的值：案号 / 原因 / 判词 / 结果说明 / 人#编码 / 名字首字 / 在哪 / 阶段 / 结果 / 判了什么 / 谁立的案）
+CASE_Q_FIELDS = ("id", "why", "reason", "result_why", "uid", "name", "where", "stage", "result", "verdict", "by")
 # 「这一阵」（十一.4，方案二.B 法庭那一行）：到点自己恢复的临时设置，只做收紧的（跟配置「谁更严听谁的」：两样都只会少做、不会多做）。
 #   nofile：这个群 / 所有群 / 私聊先不立案（回话请求里不给模型立案工具；已经在名单上的人照旧挡，管理员「/法庭 立案」照常）
 #   nocheck：纠错庭先别核对（省钱：照旧立案、记一笔，只是不调判断模型核对；走「今天到上限了」那条现成的路）
@@ -382,6 +410,8 @@ TRY_KINDS = (
 # 夹值只能往安全的方向走：判删除的几道门槛（cool_min、retrial_min_total、second_min、delete_min_*）上限放得很宽，
 # 不会把用户填的更严的门槛调松；卷宗天数（window_days）上限也放宽，不会因为夹值把记着的话提前删掉。
 # 以后新加的数值项：在这里补一行（int 项写整数、float 项写小数），test_contract 会查
+# v0.6.0：「每天上限」那六项（fixup / block 各三项）的下限改成 -1 —— 填 -1 = 不限（比 -1 还小的夹成 -1），0 还是「不调」；
+#   保护性的上限（每天开庭 court_daily、每天删除 delete_daily、同一个人每小时 judge_hourly_per_user）不在里面，下限照旧 0。
 CLAMP = {
     "court": {  # v0.4.0 批 3：价格只用来在面板上把 token 折算成钱（美元 / 百万 token）
         "price_miss": (0.0, 1000.0),
@@ -392,11 +422,11 @@ CLAMP = {
         "judge_timeout_sec": (1.0, 600.0),
         "wait_sec": (0.0, 120.0),
         "status_min": (0.0, 1440.0),
-        "judge_daily_max": (0, 9999),
-        "judge_hourly_per_user": (0, 999),
-        "rewrite_daily_max": (0, 9999),  # v0.4.0 批 3
+        "judge_daily_max": (-1, 9999),  # v0.6.0：-1 = 不限（比 -1 还小的夹成 -1）；0 = 不核对
+        "judge_hourly_per_user": (0, 999),  # 这一项不在「-1 = 不限」的范围里：保护性的上限照旧，0 就是 0
+        "rewrite_daily_max": (-1, 9999),  # v0.4.0 批 3；v0.6.0：-1 = 不限，0 = 不重写
         "web_timeout_sec": (1.0, 30.0),
-        "web_daily_max": (0, 9999),
+        "web_daily_max": (-1, 9999),  # v0.6.0：-1 = 不限，0 = 不上网查
         "web_results": (1, 8),
         "window_min": (0.0, 1440.0),
         "near_sec": (0.0, 3600.0),
@@ -425,9 +455,9 @@ CLAMP = {
         "window_days": (1, 3650),
         "case_msgs": (1, 500),
         "court_daily": (0, 9999),
-        "judge_daily_max": (0, 9999),  # v0.4.0 批 3
-        "dryrun_daily": (0, 999),  # v0.4.0 批 7（court-04）：/法庭 试审 每天最多调几次法官（0 = 不能试审）
-        "selftest_daily": (0, 9999),  # v0.4.0 批 7：/法庭 试判 每天最多调几次法官（0 = 不能试判）
+        "judge_daily_max": (-1, 9999),  # v0.4.0 批 3；v0.6.0：-1 = 不限，0 = 不调法官
+        "dryrun_daily": (-1, 999),  # v0.4.0 批 7（court-04）：/法庭 试审 每天最多调几次法官（-1 = 不限，0 = 不能试审）
+        "selftest_daily": (-1, 9999),  # v0.4.0 批 7：/法庭 试判 每天最多调几次法官（-1 = 不限，0 = 不能试判）
         "delete_daily": (0, 999),
         "delete_notice_wait": (0.0, 60.0),
         "cooled_days": (0, 3650),  # v0.4.0 批 5（court-C1）：0 = 永远有效
@@ -653,6 +683,11 @@ class _IO:
     async def wipe(self, uid):
         return await self.s._wipe(uid)
 
+    def memory_changed(self, uid):
+        """v0.6.0（十二.5）：拉黑庭判完落了名单（冷却 / 永久不理）→ 记忆联动那边记一笔待同步。
+        本地存档永远是唯一的真相；这里出错不影响判案（core/block_flow.py 自己吞异常）"""
+        return self.s._mem_block(uid)
+
     def is_ai(self, uid):
         return self.s._is_ai(uid)
 
@@ -690,6 +725,11 @@ class FatfishCourt(Star):
         self.bc = Sub(self.config, "block")
         self.gc = Sub(self.config, "guard")
         self.ac = Sub(self.config, "appeal")
+        self.mc = Sub(self.config, "memory")  # v0.6.0（十二.5）：记忆联动（enabled / lessons / plugin_name）
+        # 现在就真读出来（下一轮 MemoryBridge 直接用；面板「快捷设置」和体检也读同一份配置）
+        self._mem_on = self._mcfg("enabled")
+        self._mem_lessons = self._mcfg("lessons")
+        self._mem_plugin = self._mcfg("plugin_name")
         try:
             self.data_dir = Path(StarTools.get_data_dir(PLUGIN_NAME))
         except Exception:
@@ -734,6 +774,33 @@ class FatfishCourt(Star):
         if self.st.health():
             logger.warning(f"{TAG} 状态存档（state.json）：{self.st.health()}")
         self._migrate_state()
+        # v0.6.0（十二.5）：跟 LivingMemory 联动（core/memory.py 的 MemoryBridge）—— 本地存档（block.json / lessons.json）永远是唯一的真相，
+        # LM 只是镜像；桥自己出任何问题都只影响「往外同步」这一层，判案、拦人照常。这里只建桥（不碰 context / 不连 LM）：
+        # 单测的假 astrbot 拿不到平台实例、没有 get_all_stars 也要能建起来，认 LM 是 initialize 里 run() 和 status() 现做的。
+        #   mask_text = 面板打码那一套（_mt + _known_names）：人名换成首字加 *、5 位以上连续数字换成 #
+        #   clock_label = 法庭的钟（跟 AstrBot 的时区一致）；persona_of / platform_type 拿不到就给空（桥自己会退回）
+        self.memory = None  # → memory_mod.MemoryBridge；建不起来就是 None（别的地方一律先判空）
+        self._lm_stop = None  # initialize 里建的 asyncio.Event（terminate 一 set，后台循环就退出）
+        self._lm_task = None  # 后台循环那个任务（只有排查 / 单测要看它）
+        try:
+            self.memory = memory_mod.MemoryBridge(
+                context=self.context,
+                store=self.store,
+                lessons=self.lessons,
+                masker=self.masker,
+                st=self.st,
+                cfg=self._mcfg,
+                log=logger.info,
+                now=time.time,
+                umo_private=self._umo_private,
+                umo_group=self._umo_group,
+                mask_text=self._mem_mask,
+                clock_label=clock.label_time,
+                persona_of=self._lm_persona,
+                platform_type=self._lm_platform,
+            )
+        except Exception as e:  # 建不起来也不影响插件：面板「记忆联动」写「没装」，体检那一项照旧
+            logger.info(f"{BTAG} 记忆联动这次没建起来（法庭照常工作）：{type(e).__name__}")
         # v0.4.0（court-23）：花费账本 —— 法庭自己调模型的每一处（核对 / 重写 / 法官 / 试判）先占名额、失败不扣、连着失败熔断、按用途记 token
         self.spend = Spend(self.st, fk_clock=clock.FK)
         self.ledger = self.spend.ledger
@@ -800,6 +867,14 @@ class FatfishCourt(Star):
     async def initialize(self):
         self._scrub_on()
         self._ensure_saver()
+        # v0.6.0（十二.5）：记忆联动的后台循环（有待同步的 → 停 3 秒合并后同步；没装 LivingMemory 就什么都不做）。
+        # 起不来（没有运行中的事件循环 / 桥没建起来）只记一行，绝不影响插件启动
+        try:
+            if self.memory is not None:
+                self._lm_stop = asyncio.Event()
+                self._lm_task = self._spawn(self.memory.run(self._lm_stop))
+        except Exception as e:
+            logger.info(f"{BTAG} 记忆联动的后台循环这次没起来（法庭照常工作，面板还能手动同步）：{type(e).__name__}")
         if TextPart is None:
             logger.warning(
                 f"{TAG} 这个版本的 AstrBot 找不到 TextPart：核对结果和教训没法加进请求（别的照常）"
@@ -854,6 +929,18 @@ class FatfishCourt(Star):
         self._closed = True
         if _LIVE is self:
             _LIVE = None
+        # v0.6.0（十二.5）：记忆联动的后台循环先叫停（正在进行的 LM 调用会被取消），再等桥收尾最多 3 秒 —— 不卡关闭流程；
+        # 没跑过 initialize（单测直接建对象就关）/ 桥没建起来 → 这两步都什么都不做
+        try:
+            if self._lm_stop is not None:
+                self._lm_stop.set()
+        except Exception:
+            pass
+        if self.memory is not None:
+            try:
+                await asyncio.wait_for(self.memory.close(), MEM_CLOSE_SEC)
+            except Exception:
+                pass
         if self._saver:
             self._saver.cancel()
         # v0.4.0（court-C3 的一小块）：WebUI 改配置会热重载插件 —— 在途的庭审 / 核对最多再等 5 秒自然收尾，等不完的照旧取消
@@ -1240,6 +1327,142 @@ class FatfishCourt(Star):
         v = self.bc.get(key, default)
         return self._num("block", key, v, default)
 
+    def _mcfg(self, key, default=None):
+        """v0.6.0（十二.5）：记忆联动的配置（memory 组）：enabled / lessons / plugin_name；默认值跟 _conf_schema.json 一字不差。
+        认「enabled」和「memory.enabled」两种写法（core/memory.py 的 cfg(k) 传的是带组名的那个）"""
+        k = str(key or "")
+        if k.startswith("memory."):
+            k = k[len("memory."):]
+        if k == "enabled":
+            return truthy(self.mc.get("enabled", True), True)
+        if k == "lessons":
+            return truthy(self.mc.get("lessons", True), True)
+        if k == "plugin_name":
+            return str(self.mc.get("plugin_name", "astrbot_plugin_livingmemory") or "astrbot_plugin_livingmemory")
+        return default
+
+    # ───────── v0.6.0（十二.5）：记忆联动给 MemoryBridge 的几个小函数（都要稳：拿不到给空 / None，绝不抛）─────────
+    def _umo_private(self, uid):
+        """QQ 号 → 私聊会话（LM 的 session_id 就是完整的 unified_msg_origin）。
+        平台实例 id 用 self._platform()（跟通知管理员、调 QQ 接口同一个），拿不到用「aiocqhttp」；号只留数字，空的返回 ""
+        （桥会当成「没有这个会话」，改用全局作用域）"""
+        u = re.sub(r"\D", "", str(uid or ""))
+        if not u:
+            return ""
+        pid = ""
+        try:
+            p = self._platform()
+            if p is not None:
+                pid = str(p.meta().id or "")
+        except Exception:
+            pid = ""
+        return f"{pid or 'aiocqhttp'}:FriendMessage:{u}"
+
+    def _umo_group(self, gid):
+        """群号 → 群会话（格式同 _umo_private：aiocqhttp:GroupMessage:<群号>）"""
+        g = re.sub(r"\D", "", str(gid or ""))
+        if not g:
+            return ""
+        pid = ""
+        try:
+            p = self._platform()
+            if p is not None:
+                pid = str(p.meta().id or "")
+        except Exception:
+            pid = ""
+        return f"{pid or 'aiocqhttp'}:GroupMessage:{g}"
+
+    def _mem_mask(self, text):
+        """写进 LM 那几段自由文字的打码：先去掉 @ 段（AstrBot 拼进消息里的「 @名片(号) 」那几个字不是他打的，整段拿掉），
+        再跟面板 state 同一套（_mt：认得的人名换首字加 *、5 位以上连续数字换成 #、不截断）"""
+        s = str(text or "")
+        try:
+            return self._mt(strip_at_text(s), self._known_names(), 0)
+        except Exception:
+            return fk.scrub_digits(s, "#")
+
+    async def _lm_persona(self, umo):
+        """这个会话现在的会话人格（LM 的 persona_id；LM 默认按人格隔离召回，写进去没带人格它就想不起来）。
+        拿不到 / 空 / 奇怪的值（"[%None]" 这种）→ None（桥会沿用账本里上次那个人格）；任何异常都吞掉"""
+        try:
+            r = await fk.session_persona(self.context, umo, platform=self._platform())
+            if not isinstance(r, dict):
+                return None
+            pid = str(r.get("id") or "").strip()
+            if not pid or pid in ("None", "null", "[%None]", "[None]"):
+                return None
+            return pid
+        except Exception:
+            return None
+
+    def _lm_platform(self):
+        """平台**类型名**（「aiocqhttp」这种，LM 的 user 作用域要它；不是平台实例 id）；拿不到 → \"\""""
+        try:
+            p = self._platform()
+            return str(getattr(p.meta(), "name", "") or "").strip().lower() if p is not None else ""
+        except Exception:
+            return ""
+
+    def _mem_block(self, uid):
+        """名单状态变了（立案 / 冷却 / 永久不理 / 撤销 / 清掉冷却过 / 删数据）→ 桥记一笔待同步。桥没建起来 / 抛错 → 什么都不做"""
+        m = self.memory
+        if m is None:
+            return
+        try:
+            m.mark_block(uid)
+        except Exception:
+            pass
+
+    def _mem_lesson(self, lid):
+        """教训变了（新增 / 改 / 删 / 改范围 / 清附属人）→ 桥记一笔待同步"""
+        m = self.memory
+        if m is None:
+            return
+        try:
+            m.mark_lesson(lid)
+        except Exception:
+            pass
+
+    def _mem_forget(self, uid):
+        """删某个人的数据 → 桥把 LM 里关于他的镜像也删掉（顺手请「认识我」忘掉他）"""
+        m = self.memory
+        if m is None:
+            return
+        try:
+            m.forget_user(uid)
+        except Exception:
+            pass
+
+    def _mem_view(self):
+        """桥的 view()（就是 state.memory；一次 state 里只取一次）→ dict；桥没建起来 / 抛错 → {}"""
+        m = self.memory
+        if m is None:
+            return {}
+        try:
+            v = m.view()
+            return v if isinstance(v, dict) else {}
+        except Exception:
+            return {}
+
+    @staticmethod
+    def _ago_text(t, now=None):
+        """「3 分钟前 / 2 小时前 / 1 天前 / 刚刚」；没时间戳 → \"\"（指令回复里用）"""
+        try:
+            t = float(t or 0)
+        except (TypeError, ValueError):
+            return ""
+        if t <= 0:
+            return ""
+        now = time.time() if now is None else float(now)
+        d = max(0, int(now - t))
+        if d < 60:
+            return "刚刚"
+        if d < 3600:
+            return f"{d // 60} 分钟前"
+        if d < 86400:
+            return f"{d // 3600} 小时前"
+        return f"{d // 86400} 天前"
+
     def _blist(self, key, sub=None):
         try:
             v = (sub or self.bc).get(key) or []
@@ -1355,6 +1578,10 @@ class FatfishCourt(Star):
                 "group_hint": self._bon("group_hint", False),
             }
         )
+        # v0.6.0（十二.5）：面板改了记忆联动那两项以后马上用新值（_refresh_cfg 由 _conf_log 调）
+        self._mem_on = self._mcfg("enabled")
+        self._mem_lessons = self._mcfg("lessons")
+        self._mem_plugin = self._mcfg("plugin_name")
 
     # ───────── 存档 ─────────
     # state.json（v0.4.0：fishkit JsonStore）= {schema, version, stats 今天的数, cases 最近的核对, admin_names 管理员用过的名片,
@@ -1709,12 +1936,40 @@ class FatfishCourt(Star):
         """核对退到了对话模型、「每天最多核对几次」还是默认的 CHECK_DAILY_DEFAULT 吗（是 → 上限按 CHECK_CHAT_MAX 算）"""
         return self._check_chat() and self._c("judge_daily_max", CHECK_DAILY_DEFAULT) == CHECK_DAILY_DEFAULT
 
+    @staticmethod
+    def _cap_panel_value(key, value):
+        """面板改「每天上限」：这六项比 -1 还小的按 -1 算（夹到下限，跟 CLAMP 一个规矩）；认不出的值原样交回去
+        （ConfEdit 自己报「要填一个数 / 要填整数」）"""
+        if str(key) not in UNLIM_KEYS or isinstance(value, bool):
+            return value
+        try:
+            n = int(value)
+        except (TypeError, ValueError, OverflowError):
+            return value
+        if isinstance(value, float) and float(value) != n:  # -5.7 这种非整数：别夹，交给 ConfEdit 报「要填整数」
+            return value
+        return -1 if n < -1 else value
+
+    @staticmethod
+    def _cap_num(v):
+        """每天上限 → 数（v0.6.0：面板那六项填 -1 = 不限）。
+        面板 / 接口 / 体检的 facts 里统一用 None 表示不限（JSON 里是 null；前端按 null / 负数画「不限」）、0 还是 0（不调）；
+        认不出的值照 0（宁可少调）。None 进、None 出：`_spend_limits()` 里的 None 已经是「不限」，别再折成 0"""
+        if v is None:
+            return None
+        try:
+            n = int(float(v))
+        except (TypeError, ValueError, OverflowError):
+            return 0
+        return None if n < 0 else n
+
     def _check_cap(self):
         """核对每天最多几次（v0.4.0 复查，统一做法一.3）：配置的「每天最多核对几次」；核对没选模型（退到对话模型）、这一项还是默认的
-        CHECK_DAILY_DEFAULT → 按 CHECK_CHAT_MAX 算（对话模型往往最贵、还开着思考）。选了模型、或者填了别的数 → 照填的"""
+        CHECK_DAILY_DEFAULT → 按 CHECK_CHAT_MAX 算（对话模型往往最贵、还开着思考）。选了模型、或者填了别的数 → 照填的。
+        v0.6.0：填 -1 = 不限 → None（`take()` 认 None；别再拿去做 int / 求和）"""
         if self._check_lowered():
             return CHECK_CHAT_MAX
-        return self._c("judge_daily_max", CHECK_DAILY_DEFAULT)
+        return self._cap_num(self._c("judge_daily_max", CHECK_DAILY_DEFAULT))
 
     def _check_take(self, uid, now=None, conv=""):
         """纠错庭的核对先占名额（每天最多 judge_daily_max 次 —— 退到对话模型时按 _check_cap、同一个人每小时最多 judge_hourly_per_user 次）
@@ -1865,13 +2120,15 @@ class FatfishCourt(Star):
         return _THINK.sub("", getattr(resp, "completion_text", "") or "").strip()
 
     def _spend_limits(self):
-        """每个用途今天的上限（指令回复、面板用）；v0.4.0 批 7：试判（block.selftest_daily）、试审（block.dryrun_daily）也有上限了"""
+        """每个用途今天的上限（指令回复、面板用）；v0.4.0 批 7：试判（block.selftest_daily）、试审（block.dryrun_daily）也有上限了。
+        v0.6.0：这五项填 -1 = 不限 → 这里是 None（`Spend.line` 写「（不限）」、面板的 limit 是 null；
+        传给 `take()` 也认 None —— 熔断、每小时上限照旧管）"""
         return {
             USE_CHECK: self._check_cap(),  # v0.4.0 复查：退到对话模型、还是默认的 200 → 按 CHECK_CHAT_MAX
-            USE_REWRITE: self._c("rewrite_daily_max", 30),
-            USE_JUDGE: self._bf("judge_daily_max", 60),
-            USE_TRY: self._bf("selftest_daily", 60),
-            USE_DRY: self._bf("dryrun_daily", 10),
+            USE_REWRITE: self._cap_num(self._c("rewrite_daily_max", 30)),
+            USE_JUDGE: self._cap_num(self._bf("judge_daily_max", 60)),
+            USE_TRY: self._cap_num(self._bf("selftest_daily", 60)),
+            USE_DRY: self._cap_num(self._bf("dryrun_daily", 10)),
         }
 
     def _spend_line(self, uses):
@@ -1893,8 +2150,12 @@ class FatfishCourt(Star):
             return "花费（今天）：这次没读出来"
 
     def _left(self, use):
-        """试判 / 试审今天还能调几次 → (每天最多几次, 还剩几次)"""
-        lim = int(self._spend_limits().get(use) or 0)
+        """试判 / 试审今天还能调几次 → (每天最多几次, 还剩几次)；v0.6.0：不限 → (None, None)
+        （调用方据此不写「还剩 n 次」、不做 left <= 0 / need > left 的判断）"""
+        lim = self._spend_limits().get(use)
+        if lim is None:
+            return None, None
+        lim = int(lim or 0)
         try:
             used = int(self.ledger.used(use))
         except Exception:
@@ -1988,6 +2249,7 @@ class FatfishCourt(Star):
                         lid = self.lessons.add_fact(case, v)
                         if lid:
                             self._bump("learned")
+                            self._mem_lesson(lid)  # v0.6.0：新教训也镜给 LivingMemory（memory.lessons 开着才真写）
             logger.info(
                 f"{TAG} 核对 #{case['id']}：{'真在说它错' if v['real'] else '不算纠正'}"
                 f"{'、能核对' if v['checkable'] else ''}、{['光说', '有理由', '给了证据'][v['evidence']]}；结果：{v['verdict']}"
@@ -2117,7 +2379,7 @@ class FatfishCourt(Star):
             "why": why,
             "today": int(st.get("web", 0)),
             "used": int(st.get("web_used", 0)),
-            "limit": self._c("web_daily_max", 30),
+            "limit": self._cap_num(self._c("web_daily_max", 30)),  # v0.6.0：-1 = 不限 → None（面板 / 体检都按 None 画「不限」）
             "timeout": self._web_timeout(),
             "results": self._c("web_results", 3),
         }
@@ -2562,7 +2824,9 @@ class FatfishCourt(Star):
                 logger.info(f"{BTAG} 管理员引用通知回「撤销」：{why} → 让他用「/法庭 撤销 <QQ>」")
             else:
                 self._refresh_cfg()
-                out = self._undo_text(qq, self.flow.unblock(qq, "管理员（引用通知）"))
+                e = self.flow.unblock(qq, "管理员（引用通知）")
+                self._mem_block(qq)  # v0.6.0：撤销了 → 让记忆联动把那条镜像删掉
+                out = self._undo_text(qq, e)
         try:
             await event.send(MessageChain([Comp.Plain(text=out)]))
         except Exception as e:
@@ -3754,6 +4018,7 @@ class FatfishCourt(Star):
         r = self.flow.file(
             uid, name, reason, event.unified_msg_origin, by="机器人", cap=self._cap_action(), protect=protect
         )
+        self._mem_block(uid)  # v0.6.0：立案了（判完落名单由 core/block_flow.py 再记一次；这里先记一笔，判完几秒内就镜过去）
         return self._file_text(r, name)
 
     def _file_text(self, r, name, admin=False):
@@ -3850,6 +4115,7 @@ class FatfishCourt(Star):
         self._dirty = True
         self._names_cache = None  # 换首字用的名字表：删过的人的名片别再留在里面
         self._save(force=True)
+        self._mem_forget(uid)  # v0.6.0：删了他的数据 → LM 里关于他的镜像也删掉（顺手请「认识我」忘掉他）
         if n_lessons + other:
             # v0.4.0 复查（默认安全）：真删到了他的东西才清备份，而且只删里面有他（号 / 编码 / 名字）的那几份；
             # 存档循环这时正在线程里写盘：那份旧的可能晚一步落盘、又被备份一次 → 它写完（再写一次最新的）以后再清一遍
@@ -4206,6 +4472,7 @@ class FatfishCourt(Star):
         ok = self.lessons.delete(lid)
         if ok:
             self._audit_add(f"删了教训 {lid}", self._cmd_who(event), TAG, where="指令")
+            self._mem_lesson(lid)  # v0.6.0：删了就镜给 LivingMemory（它那边也删掉）
         yield event.plain_result(f"删了教训 {lid}。" if ok else f"没有编号是 {fk.clip(lid, 12)} 的教训。")
 
     @filter.permission_type(filter.PermissionType.ADMIN)
@@ -4286,6 +4553,7 @@ class FatfishCourt(Star):
             return f"不认识「{field}」：能改的是 什么情况 / 错的 / 对的 / 依据 / 话题"
         if not self.lessons.edit(lid, {key: value}):
             return f"没有编号是 {lid} 的教训。"
+        self._mem_lesson(lid)  # v0.6.0：改了 → 让记忆联动把那条重写
         return f"改好了：教训 {lid} 的{FIELD_NAMES[key]}是「{short(value, 40)}」。"
 
     def _lesson_in_scope(self, x, pol):
@@ -4354,7 +4622,8 @@ class FatfishCourt(Star):
             "核对时上网查：关"
             if not w["on"]
             else (
-                f"核对时上网查：开（AstrBot 的网页搜索：{w['why']}）· 今天查了 {w['today']} 次、带上 {w['used']} 次（上限 {w['limit']}）"
+                f"核对时上网查：开（AstrBot 的网页搜索：{w['why']}）· 今天查了 {w['today']} 次、带上 {w['used']} 次"
+                + ("（不限）" if w["limit"] is None else f"（上限 {w['limit']}）")  # v0.6.0：填 -1 = 不限，不写「上限 -1」
                 if w["ready"]
                 else f"核对时上网查：开，但{w['why']}（先不查；{self._wh('astrbot:provider_settings.websearch_provider')}）"
             )
@@ -4412,6 +4681,26 @@ class FatfishCourt(Star):
             event.stop_event()
 
     @filter.permission_type(filter.PermissionType.ADMIN)
+    @court_cmd.command("记忆")
+    async def court_memory(self, event: AstrMessageEvent):
+        """记忆联动：跟 LivingMemory 同步到哪了、它现在还记着几条名单、写到哪个会话（只读：不动 LM、不改本地）"""
+        # v0.6.0（十二.5）：跟别的 /法庭 子指令一样只给 AstrBot 管理员；节流跟 /法庭 体检 同一套（同一个人 30 秒一次）
+        now = time.time()
+        try:
+            gid, uid = fk.group_id_of(event), fk.sender_id_of(event)
+        except Exception:
+            gid, uid = "", ""
+        if not self._ck_gate.allow(f"lm|{gid}|{uid}", now):
+            event.stop_event()
+            return
+        try:
+            text = self.memory_text()
+        except Exception as e:  # 桥里出了怪事：回一句人话，不连累别的
+            logger.info(f"{BTAG} /法庭 记忆这次没写出来：{type(e).__name__}")
+            text = "记忆联动的状态这次读不出来（日志里有一行），过一会儿再发一次。"
+        yield event.plain_result(text)
+
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @court_cmd.command("立案")
     async def court_file(self, event: AstrMessageEvent):
         """管理员立案：/法庭 立案 <谁> <原因>（谁：名单序号 / 人#编码 / @他 / 引用他的消息 / QQ 号）"""
@@ -4439,6 +4728,7 @@ class FatfishCourt(Star):
         name = ns[-1] if ns else ""
         conv = self.msglog.last_conv(uid) or event.unified_msg_origin
         r = self.flow.file(uid, name, p["why"] or "管理员立案", conv, by="管理员", cap=self._cap_action())
+        self._mem_block(uid)  # v0.6.0：管理员立案 → 让记忆联动跟着（判完落名单由 core/block_flow.py 再记一次）
         yield event.plain_result(f"对 {p['shown']}：" + self._file_text(r, name, admin=True))
 
     @filter.permission_type(filter.PermissionType.ADMIN)
@@ -4450,6 +4740,7 @@ class FatfishCourt(Star):
             yield event.plain_result(p["err"] or f"用法：/法庭 撤销 <谁>（{WHO_FORMS}）")
             return
         e = self.flow.unblock(p["uid"], "管理员")
+        self._mem_block(p["uid"])  # v0.6.0：撤销了 → 让记忆联动把那条镜像删掉
         yield event.plain_result(self._undo_text(p["shown"], e))
 
     @filter.permission_type(filter.PermissionType.ADMIN)
@@ -4461,6 +4752,8 @@ class FatfishCourt(Star):
             yield event.plain_result(p["err"] or f"用法：/法庭 清掉 <谁>（{WHO_FORMS}；只清「冷却过」，要解除冷却 / 永久不理用「撤销」）")
             return
         e, why = self.flow.clear_cooled(p["uid"], "管理员")
+        if e is not None:
+            self._mem_block(p["uid"])  # v0.6.0：「冷却过」清掉了 → 让记忆联动跟着改
         who = p["shown"]
         yield event.plain_result(
             f"清掉了 {who} 的「冷却过」：以后再被立案从一审开始（没通知他；之前的案子照旧留着）。"
@@ -4652,8 +4945,10 @@ class FatfishCourt(Star):
         )
         if not pv["block"]:
             lim, left = self._left(USE_DRY)
+            # v0.6.0：不限（-1）→ 不写「还能 0 次 / 每天最多 None 次」
+            cap = "试审不限次数" if lim is None else f"今天还能试审 {left} 次，每天最多 {lim} 次"
             lines.append(
-                f"想看法官会怎么判（调一次法官、什么都不执行）：/法庭 试审 {self._ref_of(p)} 确认（今天还能试审 {left} 次，每天最多 {lim} 次）"
+                f"想看法官会怎么判（调一次法官、什么都不执行）：/法庭 试审 {self._ref_of(p)} 确认（{cap}）"
             )
         return "\n".join(lines)
 
@@ -4664,13 +4959,15 @@ class FatfishCourt(Star):
             "告诉你本来会怎样 —— 什么都不执行（不立案、不冷却、不通知他、不给模型留话、不算每天开庭的次数）。",
             f"法官模型：{pid or '没有（选一个：' + self._wh('plugin:block.judge_provider_id') + '；或者先给 AstrBot 配一个对话模型：' + self._wh('astrbot:agent_runner.config.model.provider_id') + '）'}"
             f"；卷宗约 {fk.fmt_count(pv['chars'])} 字（加上判断规则约 {fk.fmt_count(pv['sys_chars'])} 字），开思考的模型还要算思考的 token。",
-            f"会花一次法官的钱、算进今天试审的名额：每天最多 {lim} 次，今天还剩 {left} 次（不占真开庭的法官名额）。",
+            f"会花一次法官的钱、算进今天试审的名额："
+            + ("不限次数，不占真开庭的法官名额）。" if lim is None
+               else f"每天最多 {lim} 次，今天还剩 {left} 次（不占真开庭的法官名额）。"),
         ]
         if pv["cap"]:
             lines.append(pv["cap"])
         if not pv["n_own"]:
             lines.append(f"卷宗里没有他冲机器人说的话（法庭只记最近 {pv['days']} 天的）：只有那种话能当证据，法官多半判轻的。")
-        if pid and left <= 0:
+        if pid and left is not None and left <= 0:
             lines.append(f"今天的试审用完了：明天再试，或者调大它（{self._wh('plugin:block.dryrun_daily')}）。")
         elif pid:
             lines.append(f"确认就发：/法庭 试审 {self._ref_of(p)} 确认")
@@ -4700,7 +4997,9 @@ class FatfishCourt(Star):
             return f"{shown}：{r['skip']} → 这次没调法官。"
         lim, left = self._left(USE_DRY)
         head = f"试审 {shown}（{r.get('stage') or STAGE1}；以现在的记录为准，以后真开庭可能不同）"
-        tail = f"什么都没执行：没立案、没冷却、没通知他、没给模型留话，不算每天开庭的次数。今天还能试审 {left} 次（每天最多 {lim} 次）。"
+        tail = "什么都没执行：没立案、没冷却、没通知他、没给模型留话，不算每天开庭的次数。" + (
+            "试审不限次数。" if lim is None else f"今天还能试审 {left} 次（每天最多 {lim} 次）。"
+        )
         if r.get("spend"):
             return f"{head}\n这次没调法官：{fk.clip(r['spend'], 60)}。\n{tail}"
         model = r.get("model") or "配的模型"
@@ -4763,7 +5062,7 @@ class FatfishCourt(Star):
             yield event.plain_result(f"没有能用的法官模型（选一个：{self._wh('plugin:block.judge_provider_id')}；"
                                      f"或者先给 AstrBot 配一个对话模型：{self._wh('astrbot:agent_runner.config.model.provider_id')}）：这次不调。")
             return
-        if left <= 0:
+        if left is not None and left <= 0:  # v0.6.0：不限（None）时不做「用完了」这一支
             yield event.plain_result(
                 f"今天的试审用完了（每天最多 {lim} 次，{self._wh('plugin:block.dryrun_daily')}）：这次不调法官。"
             )
@@ -4844,11 +5143,14 @@ class FatfishCourt(Star):
         need = n * rep
         if not m or not m.group(1):
             parts = " / ".join(f"{k} {by[k]}" for k in (STAGE1, STAGE_RE, STAGE2) if by.get(k))
+            # v0.6.0：不限（-1）→ 不写「每天最多 None 次 / 还能 None 次」、也不说「不够就不开始」（永远够）
+            cap = "试判不限次数" if lim is None else f"每天最多调 {lim} 次，今天还能调 {left} 次"
             yield event.plain_result(
                 f"试判：拿内置的 {n} 个情景（{parts or '读不出来'}，假名假号）在法官模型「{pid or '没有'}」上跑一遍，"
                 "照真庭审那样核对引用、封顶，最后按一审 / 再审 / 二审汇总。会花钱：每个情景调一次法官（卷宗约 1~2 千字），"
                 "开思考的模型还要算思考的 token。算进今天试判的名额（不占真开庭的法官名额）："
-                f"每天最多调 {lim} 次，今天还能调 {left} 次；跑一轮要 {n} × {rep} = {need} 次，不够就不开始。不写名单、不碰任何人的数据。"
+                f"{cap}；跑一轮要 {n} × {rep} = {need} 次" + ("" if lim is None else "，不够就不开始")
+                + "。不写名单、不碰任何人的数据。"
                 "\n确认就发：/法庭 试判 确认（每个情景跑 3 次：/法庭 试判 确认 3）"
             )
             return
@@ -4869,7 +5171,7 @@ class FatfishCourt(Star):
                 f"试判连着失败 {FAIL_MAX} 次，先停到 {clock.fmt('%H:%M', brk)}（先停 10 分钟、到点自动恢复）：这次不跑。"
             )
             return
-        if left < need:
+        if left is not None and left < need:  # v0.6.0：不限（None）→ 不做「不够跑完一轮」的判断
             yield event.plain_result(
                 f"今天试判还能调 {left} 次法官（每天最多 {lim} 次，{self._wh('plugin:block.selftest_daily')}），"
                 f"跑这一轮要 {n} × {rep} = {need} 次：不开始。"
@@ -4951,6 +5253,58 @@ class FatfishCourt(Star):
             "你现在没有被法庭冷却、也不在永久不理的名单里，不用申诉。"
         )
 
+    def memory_text(self):
+        """「/法庭 记忆」（v0.6.0 十二.5）：跟 LivingMemory 同步到哪了 —— 四种状态各一个头一行：
+        ready「已连上 LivingMemory v<版本>（直连它的记忆引擎）」/ missing「没装 LivingMemory：法庭照常工作，只是不往外同步记忆」/
+        off「记忆联动关着（去哪改那句）」/ error「没同步成：<last_error>」（后面照旧列数）。
+        全部用桥给的打码数据（名字首字、人#编码；没有原号、群号、全名），只读：不动 LM、不改本地"""
+        mv = self._mem_view()
+        if not mv:  # 桥没建起来（极少见）：也说清楚法庭照常工作
+            return (
+                "记忆联动：这次没建起来（"
+                + self._wh("plugin:memory.enabled")
+                + "）\n法庭照常判案、拦人，只是不往外同步记忆。"
+            )
+        st = str(mv.get("status") or "missing")
+        cfg = mv.get("cfg") if isinstance(mv.get("cfg"), dict) else {}
+        cnt = mv.get("counts") if isinstance(mv.get("counts"), dict) else {}
+        plug = mv.get("plugin") if isinstance(mv.get("plugin"), dict) else {}
+        ver = str(plug.get("version") or "").strip()
+        n_b, n_l = int(cnt.get("mirrored_blocks") or 0), int(cnt.get("mirrored_lessons") or 0)
+        n_all, n_pen, n_fail = n_b + n_l, int(cnt.get("pending") or 0), int(cnt.get("failed") or 0)
+        if st == "ready":
+            lines = ["记忆联动：已连上 LivingMemory" + (f" v{ver}" if ver else "") + "（直连它的记忆引擎）"]
+        elif st == "off":
+            where = str(cfg.get("where") or "").strip() or self._wh("plugin:memory.enabled")
+            return "记忆联动关着（" + where + "）\n法庭照常判案、拦人，只是不往外同步记忆。"
+        elif st == "error":
+            err = str(mv.get("last_error") or "").strip() or str(mv.get("status_text") or "").strip()
+            lines = ["记忆联动：没同步成：" + (err or "看面板「记忆联动」页写的出错原因")]
+        else:  # missing：没装 / 没开 / 还没初始化
+            return (
+                "记忆联动：没装 LivingMemory：法庭照常工作，只是不往外同步记忆。\n"
+                "想用就在插件市场装 LivingMemory，并在它那边配好模型；装好以后法庭会自动认出来。"
+            )
+        lines.append(
+            f"已镜像 {n_all} 条（名单 {n_b} · 教训 {n_l}）"
+            + (f"；它现在还记着名单 {int(cnt['lm_remembered'])} 条" if isinstance(cnt.get("lm_remembered"), int) else "")
+        )
+        last = self._ago_text(mv.get("last_sync"))
+        ok_ago = self._ago_text(mv.get("last_ok"))
+        lines.append(
+            f"待同步 {n_pen} · 失败 {n_fail} · 上次同步 " + (last or "还没同步过")
+            + (f"（上次成功 {ok_ago}）" if ok_ago and ok_ago != last else "")
+        )
+        scope = mv.get("scope") if isinstance(mv.get("scope"), dict) else {}
+        scope_t = str(scope.get("text") or "").strip()
+        if scope_t:
+            lines.append("写到哪儿：" + scope_t)
+        for note in list(mv.get("notes") or []):  # 桥写的实话（人格没拿到、「事」的教训召不回来…），每条一行
+            if str(note or "").strip():
+                lines.append(str(note).strip())
+        lines.append("面板「记忆联动」页能召回、能立即同步。")
+        return "\n".join(lines)
+
     def court_status_text(self, pol=None, head=None):
         """「/法庭」：开关、今天的数、名单有几个（只有数，不列人：群里发也一样；pol 留给以后分群统计）。
         head（v0.4.0 批 8）：放在第一行的体检汇总（「体检：1 项错误、2 项警告（发 /法庭 体检 看）」；指令里算好交进来，没给就不写）"""
@@ -5007,6 +5361,7 @@ class FatfishCourt(Star):
             )
         lines.append(
             f"指令：/法庭 体检（只读，装了没反应先发这个）· 立案 <谁> <原因> · 撤销 <谁> · 清掉 <谁>（只清冷却过）· 名单 · 案子 [谁] · 申诉"
+            f" · 记忆（跟 LivingMemory 同步到哪了）"
             f" · 卷宗 <谁>（不花钱）· 试审 <谁>（调一次法官、不执行）· 试判（跑 19 个情景）· 忘记 <谁>（谁：{WHO_FORMS}）"
         )
         return "\n".join(lines)
@@ -5321,7 +5676,7 @@ class FatfishCourt(Star):
     def _ck_spend(self, sw):
         """花费：今天各用途 次数 / 上限、失败几次、熔断到几点（core/spend.py）；on = 这个用途现在开着（试判 / 试审：今天用过才算）"""
         lim = dict(self._spend_limits())
-        lim[USE_WEB] = self._c("web_daily_max", 30)
+        lim[USE_WEB] = self._cap_num(self._c("web_daily_max", 30))
         fix = sw.get("court") and sw.get("fixup") and not sw.get("fixup_dup")
         on = {
             USE_CHECK: bool(fix and sw.get("court_enable") and sw.get("check")),
@@ -5336,7 +5691,9 @@ class FatfishCourt(Star):
             except Exception:
                 continue
             live = on.get(u) if u in on else bool(td["calls"] or td["fail"] or brk)
-            uses.append({"use": u, "calls": td["calls"], "fail": td["fail"], "limit": int(lim.get(u) or 0), "brk": brk,
+            # v0.6.0：limit 明确给 None = 不限（core/checkup.r_cost 认这个）；别写成 int(-1)
+            uses.append({"use": u, "calls": td["calls"], "fail": td["fail"],
+                         "limit": None if lim.get(u) is None else int(lim.get(u)), "brk": brk,
                          "on": bool(live), "need": u in (USE_JUDGE, USE_CHECK), "after": AFTER.get(u, "")})
         return {"uses": uses, "line": self._spend_line((USE_CHECK, USE_REWRITE, USE_JUDGE, USE_TRY, USE_DRY))}
 
@@ -5439,7 +5796,7 @@ class FatfishCourt(Star):
         def web():
             ok, prov = self._web_status(None)
             w = {"ready": ok, "prov": prov if ok else "", "why": "" if ok else prov, "tool": False, "how": "",
-                 "today": int(self._today().get("web", 0)), "limit": self._c("web_daily_max", 30)}
+                 "today": int(self._today().get("web", 0)), "limit": self._cap_num(self._c("web_daily_max", 30))}
             if ok and self._web_on():  # 开着才去拿工具（只拿、不搜）
                 tool, how = self._web_tool(prov)
                 w["tool"], w["how"] = tool is not None, how
@@ -5459,6 +5816,21 @@ class FatfishCourt(Star):
         put("clamped", lambda: [dict(x, desc=str(_schema_item(*str(x.get("key") or ".").split(".", 1)).get("description") or ""))
                                 for x in self.cfg_clamped()])  # desc：配置表里的中文名（体检的「去哪改」写一字不差的名字）
         put("stars", self._ck_stars)
+
+        def memory():  # v0.6.0（十二.5）：体检的 memory.link 那一项只看这五个键（core/checkup.py 的 r_memory）
+            mv = self._mem_view()
+            c = mv.get("counts") if isinstance(mv.get("counts"), dict) else {}
+            stt = str(mv.get("status") or "missing")
+            text = str(mv.get("last_error") or "") if stt == "error" else str(mv.get("status_text") or "")
+            return {
+                "enabled": bool((mv.get("cfg") or {}).get("enabled")) if mv else bool(self._mcfg("enabled")),
+                "installed": bool(mv.get("plugin")),
+                "status": stt,
+                "text": text,
+                "n": int(c.get("mirrored_blocks") or 0) + int(c.get("mirrored_lessons") or 0),
+            }
+
+        put("memory", memory)
         try:
             inp["sessions"] = await self._ck_sessions()
         except Exception:
@@ -5691,11 +6063,19 @@ class FatfishCourt(Star):
         self._web_who = who
         try:
             if op == "set_conf":
-                r = self._confedit().set(str(body.get("key") or ""), body.get("value"))
+                key = str(body.get("key") or "")
+                # v0.6.0：这六项比 -1 还小的按 -1 算（跟 CLAMP 夹边上一个规矩）—— 面板输入框的 min 是 -1，
+                # 但接口 / 手拼的请求也会送 -5 进来；别让它回「要在 -1～9999 之间」当成填错
+                r = self._confedit().set(key, self._cap_panel_value(key, body.get("value")))
                 if not r.get("ok"):
                     return {"status": "error", "message": r.get("msg") or "没改成"}
+                msg = str(r.get("msg") or "")
+                new = r.get("new")
+                if key in UNLIM_KEYS and isinstance(new, int) and not isinstance(new, bool) and new < 0:
+                    # 回显写「不限」，不写「-1」；本来就是 -1 的时候 fishkit 回的是「本来就是 -1，没改」
+                    msg = msg.replace(f"→ {r.get('new_text')}", "→ 不限").replace("本来就是 -1", "本来就是不限")
                 self._save(force=True)
-                data = dict(self.panel_state(full), msg=r["msg"])
+                data = dict(self.panel_state(full), msg=msg)
                 if r.get("undo"):
                     data["undo"] = r["undo"]
                 return {"status": "ok", "data": data}
@@ -5750,7 +6130,12 @@ class FatfishCourt(Star):
             ("state", self.web_state, ["GET"], "法庭：状态"),
             ("doctor", self.web_doctor, ["GET"], "法庭：体检"),
             ("spend", self.web_spend, ["GET"], "法庭：花费"),
-            ("action", self.web_action, ["POST"], "法庭：删 / 改教训、撤销、清掉冷却过、删某个人的数据"),
+            # v0.6.0（十二.5）：记忆联动那一页（= state.memory；手动同步 / 检索 / 召回走 action 的 lm_*）
+            ("memory", self.web_memory, ["GET"], "法庭：记忆联动"),
+            # v0.6.0（十二.4）：案件队列的检索（服务端筛 + 翻页）、导出排障信息（桥的 download 拿走的是文件本身）
+            ("cases", self.web_cases, ["GET"], "法庭：案件队列（搜索 / 筛选 / 翻页）"),
+            ("export", self.web_export, ["GET"], "法庭：导出排障信息（打了码的 JSON）"),
+            ("action", self.web_action, ["POST"], "法庭：删 / 改教训、撤销、清掉冷却过、删某个人的数据、批量撤销"),
         ):
             try:
                 self.context.register_web_api(f"/{PLUGIN_NAME}/{path}", fn, methods, desc)
@@ -5767,6 +6152,28 @@ class FatfishCourt(Star):
         if ":FriendMessage:" in c:
             return "私聊"
         return c.rsplit(":", 1)[-1]
+
+    @staticmethod
+    def _case_ts(c):
+        """案子是什么时候立的（排序用）：存档里是 int；万一被改坏了（str / 没写）→ 0.0，不让整份 state 崩掉"""
+        v = c.get("t") if isinstance(c, dict) else None
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+    def _case_row(self, c):
+        """一条案子 → 面板用的样子（跟 block_snapshot 里的案子一样，v0.6.0 起 GET cases 也用这一份）：
+        对话换成「在哪」（群 群号 / 私聊）、去掉原始证据（ev）、只留证据条数（n_ev）"""
+        c = dict(c)
+        c["where"] = self._where(c.pop("conv", ""))
+        c.pop("ev", None)
+        c["n_ev"] = len((self.store.case(c.get("id")) or {}).get("ev") or [])
+        return c
+
+    def _all_cases(self, now=None):
+        """拉黑庭的全部案子（core/block_store.py 的 cases()：最多 200 条，新的在前）——
+        v0.6.0：store.view() 的 cases 只给最近 30 条，案件队列（GET cases）和 kpi / trend 都要看全部 200 条"""
+        out = [self._case_row(c) for c in self.store.cases()]
+        out.sort(key=self._case_ts, reverse=True)
+        return out
 
     def block_snapshot(self):
         v = self.store.view()
@@ -5856,7 +6263,8 @@ class FatfishCourt(Star):
     # ───────── v0.4.0 批 9：面板的 state（打码 / 原号）、今天的卡片、花费页、体检 ─────────
     def panel_state(self, full=False):
         """面板 state（统一做法四.3 的骨架要的都在里面）：full=False 打码（_mask_state）；full=True 原号结构（snapshot() 原样，每一项多一个 ref）。
-        两种都带：AstrBot 版本、今天的卡片、面板操作记录（打码的）、去哪改配置。v0.5.0：「哪里不对」页签没了，不再带那张表（在 README「常见问题」）"""
+        两种都带：AstrBot 版本、今天的卡片、面板操作记录（打码的）、去哪改配置。v0.5.0：「哪里不对」页签没了，不再带那张表（在 README「常见问题」）。
+        v0.6.0（十二.5）：多带 kpi（20 个数）、trend（14 天）、health（系统健康）、conf_panel（「快捷设置」整张清单）、memory（记忆联动）"""
         raw = self.snapshot()
         self._add_refs(raw)
         out = raw if full else self._mask_state(raw)
@@ -5866,6 +6274,24 @@ class FatfishCourt(Star):
         except Exception:
             tz_off = None
         now = time.time()
+        cards = self._cards()
+        cases = self._all_cases(now)  # 全部 200 条（store.view() 只给最近 30 条：kpi / trend 要全的）
+        try:  # 体检项（缓存着的那份；没跑过 → []）：系统健康用
+            rep = self._ck_cache[1] if self._ck_cache else None
+        except Exception:
+            rep = None
+        items = (rep or {}).get("items") if isinstance(rep, dict) else None
+        mv = self._mem_view()  # v0.6.0（十二.5）：记忆联动的状态（已经打过码）；一次 state 只取一次
+        mcounts = mv.get("counts") if isinstance(mv.get("counts"), dict) else None
+        mstatus = str(mv.get("status") or "")
+        kp = pd.kpi(block_view=dict(self.store.view(now=now), cases=cases), lessons_view=out.get("lessons") or {},
+                    today=out.get("today") or {}, cards=cards, memory_counts=mcounts, fix_cases=self.court.log,
+                    tz_off=tz_off)  # 「今天」按 AstrBot 配的时区切（跟 trend 同一个偏移），不按宿主机时区
+        # LM 现在还记着几条名单（桥缓存的数；拿不到 None）：核心 kpi 是 panel_data 的（别人的文件），这里补一个键
+        try:
+            kp["lm_remembered"] = (mcounts or {}).get("lm_remembered")
+        except Exception:
+            kp["lm_remembered"] = None
         out.update(
             astrbot=self._astrbot_ver(),
             masked=not full,
@@ -5873,7 +6299,7 @@ class FatfishCourt(Star):
             at=int(now),  # 面板外壳按服务器的钟算「还剩多久」（P.until）
             loaded_at=int(self._t0),  # 这个插件实例什么时候加载的（排查「改了配置有没有重载插件」用：重载了就变）
             tz_off=tz_off,
-            cards=self._cards(),
+            cards=cards,
             audit=self._audit_rows(),
             conf_where=CONF_WHERE,
             full_sec=FULL_SEC,
@@ -5881,10 +6307,18 @@ class FatfishCourt(Star):
             # v0.5.0（统一做法十一）：「这一阵」（现在临时生效的、选群下拉）、面板改过又被配置弹窗盖回去的、跟默认不一样的设置
             holds=self._holds_view(now),
             seen=self._seen_view(full),
-            conf_overridden=self._confedit().overridden(now),
+            conf_overridden=self._conf_overridden(now),
             changed=self._changed_rows(),
             wheres={"court": self._wh("plugin:court.enabled"), "block": self._wh("plugin:block.enabled"),
                     "fixup": self._wh("plugin:fixup.enabled"), "reload": self._wh("card:reload")},  # 面板上「X 关着」后面跟一句去哪打开；重载在哪
+            # v0.6.0（十二.5）：控制台 / 总览 / 拉黑庭 / 教训库 / 记忆联动 / 运行监控 / 设置 用的几块
+            kpi=kp,
+            trend=pd.trend(cases, self.court.log, self.lessons.lessons, days=14, now=now, tz_off=tz_off),
+            health=pd.health(items if isinstance(items, list) else [], memory_status=mstatus,
+                             memory_text=str(mv.get("status_text") or ""),
+                             panel_ok=bool(self._panel), block_broken=self.store.broken, state_health=self.st.health()),
+            conf_panel=self._conf_panel_rows(),
+            memory=mv,  # 记忆联动（§5：cfg / status / counts / scope / notes / recent / peers …，全部打码）
         )
         return out
 
@@ -5924,6 +6358,70 @@ class FatfishCourt(Star):
                 now_t, def_t = ce.text(k, cur), ce.text(k, dv)
             out.append({"key": k, "label": ce.label(k), "now": now_t, "default": def_t, "where": self._wh(f"plugin:{k}"),
                         "warn": kk in ("friend_mode", "wipe_mode") and str(cur) == "auto"})
+        return out
+
+    @staticmethod
+    def _conf_group(key):
+        """「快捷设置」里这一项归哪一组（面板按这个分块画）：模型 / 开关 / 每天上限 / 记忆联动（契约 §5：记忆联动那两项自己一组，
+        跟 LivingMemory 有没有关系一眼能找到）"""
+        k = str(key or "")
+        if k.endswith("judge_provider_id"):
+            return "模型"
+        if k.endswith(("_daily_max", "_daily")):
+            return "每天上限"
+        if k.startswith("memory."):
+            return "记忆联动"
+        return "开关"
+
+    def _conf_overridden(self, now):
+        """面板改过、现在配置里又不是那个值了的那几项（fishkit ConfEdit.overridden）。
+        v0.6.0：「每天上限」那六项填的是 -1 时 want_text / now_text 写「不限」，不把 -1 摆给用户看"""
+        rows = self._confedit().overridden(now)
+        for x in rows:
+            if str(x.get("key")) not in UNLIM_KEYS:
+                continue
+            for f in ("want", "now"):
+                v = x.get(f)
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v < 0:
+                    x[f + "_text"] = "不限"
+        return rows
+
+    def _conf_panel_rows(self):
+        """v0.6.0（十二.5）：面板「快捷设置」的整张可改清单（只列 CONF_PANEL 里的键，跟 _confedit 的白名单同一份）→
+        [{key, label, group, type, value, options?, labels?, min?, max?, step?, hint, where}]。
+        值现读（面板改完马上是新的）；schema 里没有这一项 / 读不出来就跳过（别假设一定有）"""
+        sch = checkup.schema()
+        ce = self._confedit()
+        out = []
+        for k in CONF_PANEL:
+            g, _, kk = k.partition(".")
+            node = ((sch.get(g) or {}).get("items") or {}).get(kk)
+            if not isinstance(node, dict):
+                continue
+            try:
+                val = ce.get(k)
+            except Exception:
+                val = node.get("default")
+            typ = str(node.get("type") or "string")
+            row = {"key": k, "label": ce.label(k), "group": self._conf_group(k), "type": typ, "value": val,
+                   "hint": fk.clip(node.get("hint") or "", 80), "where": self._wh(f"plugin:{k}")}
+            if str(node.get("_special") or "").startswith("select_provider"):
+                row["type"] = "provider"
+            elif node.get("options"):
+                row["type"] = "select"
+                row["options"] = list(node.get("options") or [])
+                row["labels"] = list(node.get("labels") or node.get("options") or [])
+            if k in UNLIM_KEYS and isinstance(val, (int, float)) and not isinstance(val, bool):
+                row["text"] = "不限" if val < 0 else str(val)  # v0.6.0：-1 = 不限，设置页回显写「不限」
+            try:
+                lim = ce.limits(k)
+            except Exception:
+                lim = {}
+            for f in ("min", "max", "step"):
+                v = lim.get(f)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    row[f] = v
+            out.append(row)
         return out
 
     @staticmethod
@@ -6157,6 +6655,7 @@ class FatfishCourt(Star):
         }
         lim = self._spend_limits()
         parts, calls, limit = [], 0, 0
+        unlim = False  # v0.6.0：有一个开着的用途不限 → 总共也是「不限」（None），不能把不限算成 0
         for u in (USE_JUDGE, USE_CHECK, USE_REWRITE, USE_TRY, USE_DRY):
             try:
                 td, brk = self.spend.today(u), self.spend.breaker(u)
@@ -6164,17 +6663,20 @@ class FatfishCourt(Star):
                 continue
             if not (on.get(u) or td["calls"] or td["fail"]):
                 continue
-            n_lim = int(lim.get(u) or 0)
+            n_lim = self._cap_num(lim.get(u))  # None = 不限（core/panel_data.kpi 认这个：llm_limit_today 出 None）
             parts.append({"use": u, "calls": td["calls"], "limit": n_lim, "fail": td["fail"], "brk": bool(brk)})
             calls += td["calls"]
-            limit += n_lim
+            if n_lim is None:
+                unlim = True
+            else:
+                limit += n_lim
         st = self._today()
         try:
             usd = self.spend.view({u: {} for u in SPEND_ORDER}, prices=self._prices())["today"]["usd"]
         except Exception:
             usd = None
         return {
-            "llm": {"calls": calls, "limit": limit, "parts": parts},
+            "llm": {"calls": calls, "limit": None if unlim else limit, "parts": parts},
             "cases": {"n": self.store.cases_on(), "limit": int(self.store.f("court_daily"))},
             "deletes": {"n": self.store.deleted_today(), "limit": int(self.store.f("delete_daily"))},
             "cooling": len(self.store.cool_list()),
@@ -6189,7 +6691,7 @@ class FatfishCourt(Star):
         老字段照旧：每个用途一行 —— 用哪个模型、今天 次数 / 上限、今天 token（输入 / 命中缓存 / 输出）、估算花费、7 天 / 30 天、
         失败 / 连续失败先停、到上限以后怎样、上限去哪改；上面一句今天额外花了多少。只有数，没有原话、没有号码"""
         lim = dict(self._spend_limits())
-        lim[USE_WEB] = self._c("web_daily_max", 30)
+        lim[USE_WEB] = self._cap_num(self._c("web_daily_max", 30))
         fx = str(self.fc.get("judge_provider_id") or "").strip()
         bj = str(self.bc.get("judge_provider_id") or "").strip()
         try:
@@ -6240,6 +6742,7 @@ class FatfishCourt(Star):
         # ── 面板外壳（十.2）要的：状态块第二行最后那一项 brief、四列细账 rows、合计 money、表下面的小字 notes ──
         now = time.time()
         calls = cap = 0
+        cap_unlim = False  # v0.6.0：算进合计的用途里有一个不限 → 合计写「不限」（None），不能算成 0
         rows = []
         for r in v["uses"]:
             u, td = r["use"], r.get("today") or {}
@@ -6247,7 +6750,10 @@ class FatfishCourt(Star):
             if u in (USE_JUDGE, USE_CHECK, USE_REWRITE, USE_TRY, USE_DRY) and (r["on"] and u not in (USE_TRY, USE_DRY)
                                                                                or td.get("calls") or td.get("fail")):
                 calls += int(td.get("calls") or 0)  # 额外调模型几次：跟面板「今天」的卡片一样（上网查不是模型）
-                cap += int(lim_ or 0)
+                if lim_ is None:
+                    cap_unlim = True
+                else:
+                    cap += int(lim_ or 0)
             tok = int(td.get("in") or 0) + int(td.get("hit") or 0) + int(td.get("out") or 0)
             if not r["tokens"]:
                 tok_text = "—（按次收费）"
@@ -6267,7 +6773,8 @@ class FatfishCourt(Star):
                 "after_cap": "到上限以后：" + str(r.get("after") or ""),
             })
         v["rows"] = rows
-        v["brief"] = {"calls": calls, "cap": cap, "money": money, "off": not any(on.get(u) for u in (USE_JUDGE, USE_CHECK, USE_REWRITE))}
+        v["brief"] = {"calls": calls, "cap": None if cap_unlim else cap, "money": money,
+                      "off": not any(on.get(u) for u in (USE_JUDGE, USE_CHECK, USE_REWRITE))}
         v["money"] = f"约 {money}" if money else ""
         v["notes"] = [f"失败的不扣次数；同一个用途连着失败 {FAIL_MAX} 次先停 {COOL_SEC // 60} 分钟，到点自动恢复。",
                       "拿不到 token 数的模型只记次数；上网查按次收费、没有 token。试判、试审是管理员手动发的，单独记账。",
@@ -6327,6 +6834,141 @@ class FatfishCourt(Star):
         except Exception as e:
             self._oops("面板读花费", e, BTAG)
             return {"status": "error", "message": "读不出花费（日志里有一行）"}
+
+    async def web_memory(self):
+        """GET memory（v0.6.0 十二.5）：记忆联动那一页 / 手动同步后重读用 —— 跟 state.memory 是同一份（已经打过码）。
+        没建起桥 / 读的时候出错 → 回一句人话（不把异常抛给 AstrBot，也不影响别的页面）"""
+        try:
+            return {"status": "ok", "data": self._mem_view()}
+        except Exception as e:
+            self._oops("面板读记忆联动", e, BTAG)
+            return {"status": "error", "message": "读不出记忆联动（日志里有一行）"}
+
+    # ── v0.6.0（十二.4）：案件队列（服务端筛选 + 翻页）、导出排障信息 ──
+    @staticmethod
+    def _case_result_of(c):
+        """一条案子的结果（筛选 / 搜索用）：撤销了 / 放过 / 冷却 / 删除 / 没判成；还没判完 → 审理中（和 state 一个口径）"""
+        if c.get("pardoned"):  # 撤销了（pardoned 是被撤销的时刻；bool、时间戳都有）
+            return "撤销了"
+        res = str(c.get("result") or "")
+        if res == "撤销了":
+            return res
+        return res or str(c.get("state") or "")
+
+    @classmethod
+    def _case_stage_ok(cls, c, stage):
+        """阶段筛选：审理中 = state 是审理中；一审 / 再审 / 二审 = stage 字段等于它；已结案 = 有 end 或者 state 不是审理中；
+        别的（空 / 认不得）= 全部（页面下拉里传的就是这几个字）"""
+        s = str(stage or "").strip()
+        if s == "审理中":
+            return str(c.get("state") or "") == "审理中"
+        if s in ("一审", "再审", "二审"):
+            return str(c.get("stage") or "") == s
+        if s == "已结案":
+            return bool(c.get("end")) or str(c.get("state") or "") != "审理中"
+        return True
+
+    def _masked_cases(self, now=None, full=False):
+        """案件队列用的案子：拿全部案子 → 照 block_snapshot 补 where / n_ev → 拼进一份 snapshot → _add_refs → _mask_state。
+        打码规则跟 state 完全一致（复用现成的，不自己写一套）→ 新的在前。
+        full=True（页面开着「显示完整号码」，GET cases?full=1）：原号结构（每项带 ref），跟 state?full=1 一个规矩"""
+        raw = self.snapshot()
+        raw["block"]["cases"] = self._all_cases(now)
+        self._add_refs(raw)
+        if full:
+            return list((raw.get("block") or {}).get("cases") or [])
+        return list(self._mask_state(raw).get("block", {}).get("cases") or [])
+
+    def cases_page(self, q="", stage="", result="", page=1, full=False):
+        """GET cases 的数据：服务端筛选 + 翻页（每页 CASE_PAGE 条）。
+        q：不分大小写的子串，匹配 CASE_Q_FIELDS 里任一项（案号 / 原因 / 判词 / 结果说明 / 人#编码 / 名字首字 / 在哪 / 阶段 / 结果 / 判了什么 / 谁立的案）；
+        stage：审理中 / 一审 / 再审 / 二审 / 已结案；result：放过 / 冷却 / 删除 / 没判成 / 撤销了（认不得的值当「全部」）"""
+        rows = self._masked_cases(full=full)
+        kw = " ".join(str(q or "").split()).lower()
+        stg, res = str(stage or "").strip(), str(result or "").strip()
+        if res not in ("放过", "冷却", "删除", "没判成", "撤销了"):  # 认不得的值当「全部」（页面下拉里传的就是这几个）
+            res = ""
+        out = []
+        for c in rows:
+            if kw:
+                blob = " ".join([str(c.get(f) or "") for f in CASE_Q_FIELDS] + [self._case_result_of(c)]).lower()
+                if kw not in blob:
+                    continue
+            if not self._case_stage_ok(c, stg):
+                continue
+            if res and self._case_result_of(c) != res:
+                continue
+            out.append(c)
+        size = CASE_PAGE
+        try:
+            p = int(page)
+        except (TypeError, ValueError):
+            p = 1
+        p = max(1, p)
+        total = len(out)
+        start = (p - 1) * size
+        return {"total": total, "page": p, "pages": (total + size - 1) // size, "size": size,
+                "rows": out[start:start + size]}
+
+    async def web_cases(self):
+        """GET cases?q=&stage=&result=&page=1（十二.4）：案件队列的检索接口（store.view() 的 cases 只给最近 30 条，这里能翻到全部 200 条）。
+        回 {"status":"ok","data":{"total","page","pages","size":20,"rows":[…]}}，rows 跟 state 里 block.cases 同构、同一套打码"""
+        q = stage = result = ""
+        page = 1
+        full = False
+        try:
+            from astrbot.api.web import request
+
+            q = str(request.query.get("q") or "")
+            stage = str(request.query.get("stage") or "")
+            result = str(request.query.get("result") or "")
+            page = request.query.get("page") or 1
+            full = truthy(request.query.get("full"), False)  # 页面开着「显示完整号码」：给原号（跟 state?full=1 同一个规矩）
+        except Exception:
+            pass
+        try:
+            return {"status": "ok", "data": self.cases_page(q, stage, result, page, full=full)}
+        except Exception as e:
+            self._oops("面板读案子", e, BTAG)
+            return {"status": "error", "message": "读不出案子（日志里有一行）"}
+
+    async def web_export(self):
+        """GET export（十二.4）：导出排障信息 —— 面板走桥的 download()（AstrBotPluginView.api.download("export", {}, "xxx.json")）。
+
+        桥怎么取文件（查过 AstrBot 源码，依据）：
+          - dashboard/plugin_page_bridge.js 第 262-263 行：download(endpoint, params, filename) → makeRequest("files:download")（发给父页面）；
+          - 父页面 WebUI（webui/assets/PluginPagePage-*.js，处理 "files:download" 的那段）：axios.get(endpoint, {params, responseType:"blob"})
+            → 响应体原样当文件内容（URL.createObjectURL(blob) + <a download>），**不拆 {"status":"ok","data":…} 这一层**；
+            文件名取调用方传的 filename，没传才看响应头 Content-Disposition；
+          - 后端代理 dashboard/api/plugins.py 第 379-385 行：GET /plugins/extensions/{plugin_path} → _call_plugin_extension（第 190-229 行），
+            处理器返回什么就原样交给 FastAPI（不再包一层）；
+          - astrbot/api/web.py 第 342-362 行 json_response(data, headers=) 就是给插件处理器用的 JSON 响应；第 390-413 行另有 file_response（真文件才用）。
+        所以这里用 json_response 把整份 JSON 当响应体发出去（带 Content-Disposition: attachment），不是 {"status":"ok","data":…}；
+        老版本 / 单测的假 astrbot.api.web 没有 json_response → 退回直接返回 dict（FastAPI 照样序列化成 JSON，字节一样）。
+        内容是打了码的（没有 QQ 原号、全名、群号）：state / doctor / spend / memory（记忆联动那一份）"""
+        try:
+            state = self.panel_state()
+        except Exception as e:
+            self._oops("导出排障信息", e, BTAG)
+            return {"status": "error", "message": "读不出插件状态（日志里有一行）"}
+        doctor = None
+        try:
+            doctor = self.doctor_view(await self.checkup_report(max_age=checkup.CACHE_SEC))
+        except Exception as e:  # 体检没跑完：包里少这一块，别的照常
+            logger.info(f"{BTAG} 导出排障信息：体检这次没跑完（{type(e).__name__}）")
+        spend = None
+        try:
+            spend = self.spend_page()
+        except Exception as e:
+            self._oops("导出排障信息（花费）", e, BTAG)
+        memv = self._mem_view()
+        pack = pd.export_pack(state, doctor=doctor, spend=spend, memory=memv or None, now=time.time())
+        try:
+            from astrbot.api.web import json_response
+
+            return json_response(pack, headers={"Content-Disposition": 'attachment; filename="fatfish_court_export.json"'})
+        except Exception:  # 老版本没有 json_response（或者它是假的）：返回 dict，FastAPI 也照样序列化成 JSON
+            return pack
 
     @staticmethod
     def _panel_who(req=None):
@@ -6448,6 +7090,75 @@ class FatfishCourt(Star):
                 return us[0], f"人#{val}", ""
             return "", "", (f"认不出 人#{val}：改填 QQ 号" if not us else f"人#{val} 对得上 {len(us)} 个人（编码撞了）：改填 QQ 号")
         return "", "", (target_hint(kind, val) if kind == "bad" else "要填 QQ 号或者人#编码（面板里没有名单序号）")
+
+    async def _mem_op(self, op, body, full, who):
+        """v0.6.0（十二.5）：记忆联动的手动操作（只动 LivingMemory，本地存档一个字节都不动）。
+        lm_sync {full?}：手动同步（full = 全量重新对账）→ 回执带新 state + 一句人话；
+        lm_search {q}：按意思在 LM 里找（q 压空白、截 200 字，空的报错）；
+        lm_recall {kind:"blocks"|"lessons"} 或 {ref}：召回 LM 现在还记着的名单 / 教训 / 某个人的档案。
+        没连上（off / missing / error）一律回 {"status":"error","message":"没连上 LivingMemory：…"}；results 全是桥打过码的"""
+        m = self.memory
+        if m is None:
+            return {"status": "error", "message": "记忆联动这次没建起来（看日志里那行）：法庭照常判案、拦人"}
+        try:
+            st = m.status()
+        except Exception:
+            st = "error"
+
+        def bad():
+            mv = self._mem_view()
+            txt = str(mv.get("status_text") or mv.get("last_error") or "")
+            return {"status": "error", "message": "没连上 LivingMemory：" + (txt or "看面板「记忆联动」页写的状态")}
+
+        if op == "lm_sync":
+            if st != "ready":
+                return bad()
+            try:
+                r = await asyncio.wait_for(m.sync(full=truthy(body.get("full"), False)), MEM_SYNC_WAIT)
+            except asyncio.TimeoutError:
+                # 到点了（多半是后台那一轮正占着锁、或者 LM 很慢）：没同步完的后台会接着补，别让面板转圈
+                return {"status": "error", "message": "这次同步没在限定时间里跑完：剩下的后台会接着补，过一会儿看「记忆联动」页的同步状态"}
+            r = r if isinstance(r, dict) else {}
+            if str(r.get("status") or "") not in ("", "ready"):
+                return bad()  # 同步那一刻它已经不在了（暂停 / 初始化失败）：回同样的那一句
+            n_add, n_upd, n_del, n_fail = (int(r.get(k) or 0) for k in ("added", "updated", "deleted", "failed"))
+            if not r.get("ok", True) and not n_fail and not (n_add or n_upd or n_del):
+                # 一条也没动、又不是「有失败」：多半是账本 / 存档那边读不了 —— 当没同步成，别写「同步好了」
+                return {"status": "error", "message": "没同步成：" + (str(r.get("error") or "") or "看面板「记忆联动」页")}
+            msg = f"同步好了：新增 {n_add} 条 · 更新 {n_upd} 条 · 删除 {n_del} 条"
+            if n_fail:
+                msg += f"；失败 {n_fail} 条（稍后自动重试）"
+            what = "全量重新对账" if truthy(body.get("full"), False) else "手动同步记忆到 LivingMemory"
+            self._audit_add(
+                f"{what}：新增 {n_add} 条、更新 {n_upd} 条、删除 {n_del} 条" + (f"、失败 {n_fail} 条" if n_fail else ""), who
+            )
+            return {"status": "ok", "data": dict(self.panel_state(full), msg=msg)}
+        if op == "lm_search":
+            if st != "ready":
+                return bad()
+            q = " ".join(str(body.get("q") or "").split())[:200]
+            if not q:
+                return {"status": "error", "message": "要填搜什么（按意思找，比如「骂人的那个」）"}
+            results = await m.search(q, k=8)
+            results = results if isinstance(results, list) else []
+            return {"status": "ok", "data": dict(self.panel_state(full), msg=f"在 LivingMemory 里找到 {len(results)} 条", results=results)}
+        # lm_recall
+        if st != "ready":
+            return bad()
+        ref = str(body.get("ref") or "").strip()
+        if ref:
+            uid = self._ref_uid(ref)
+            if not uid:
+                return {"status": "error", "message": "认不出这个人（页面太久没刷新，或者插件重载过）：刷新一下再点"}
+            results = await m.recall_person(uid)
+            results = results if isinstance(results, list) else []
+            return {"status": "ok", "data": dict(self.panel_state(full), msg=f"他以前的 {len(results)} 条", results=results)}
+        kind = str(body.get("kind") or "blocks").strip().lower()
+        which = "lessons" if kind in ("lessons", "lesson", "教训") else "blocks"
+        results = await m.recall(which)
+        results = results if isinstance(results, list) else []
+        what = "名单" if which == "blocks" else "教训"
+        return {"status": "ok", "data": dict(self.panel_state(full), msg=f"LivingMemory 现在还记着 {len(results)} 条{what}", results=results)}
 
     def _op_target(self, op, body):
         """不可逆的三个操作指的是什么 → (目标：教训编号 / QQ, 回执里怎么写, 认不出的原因)"""
@@ -6583,11 +7294,111 @@ class FatfishCourt(Star):
             return "确认码跟这次要做的对不上（换了人或者换了操作）：再点一次按钮"
         return ""
 
+    def _batch_who(self, uid):
+        """v0.6.0 批量撤销预览里怎么称呼一个人：「阿* 人#xxxx」；没名字 →「人#xxxx」（只用打码的写法，不出原号）"""
+        u = str(uid or "")
+        nm = self._mname(self._name_of(u), u)
+        try:
+            code = self.masker.uid(u)
+        except Exception:
+            code = "人#?"
+        return f"{nm} {code}" if nm else code
+
+    def _unblock_many(self, body, full, who):
+        """v0.6.0（十二.4）：案件队列的「批量撤销」{refs:[…], code?} —— 目标是一批人，所以走自己的白名单（BATCH_OPS），
+        不像单个撤销那样过 _op_target。
+        第一次（没带 code）：只回预览 —— 每个人会动什么（冷却中到几点 / 永久不理 / 冷却过）、跳过几个（认不出 / 不在名单上）、
+          会私聊告诉他那一条有没有；一个能撤的都没有 → error。什么都没改。
+        带 code：确认码绑的是「排序后的 QQ 列表」（这一批人），对不上 / 过期 / 用过 → 不执行；对上了逐个撤销，每人记一条打码的审计，
+          回执写清撤销了几个人（冷却中 a · 永久不理 b · 冷却过 c）"""
+        raw = body.get("refs")
+        refs = [str(x).strip() for x in raw if str(x).strip()] if isinstance(raw, (list, tuple)) else []
+        refs = list(dict.fromkeys(refs))  # 去重（同一个人的按钮点了两下）
+        if not refs:
+            return {"status": "error", "message": "没选人：在案件队列里勾几个再点「批量撤销」"}
+        if len(refs) > BATCH_MAX:
+            return {"status": "error", "message": f"一次最多撤销 {BATCH_MAX} 个人（选了 {len(refs)} 个）：分几次吧"}
+        uids, bad = [], 0
+        for ref in refs:
+            u = self._ref_uid(ref)
+            if not u:
+                bad += 1
+                continue
+            uids.append(u)
+        tgt = ",".join(sorted(uids))  # 确认码绑这一批人（排序过：页面把同样的 refs 发回来就认得出）
+        code = str(body.get("code") or "").strip()
+        if not code:
+            now = time.time()
+            cool = self.store.cool_list(now)
+            acts = []
+            for u in uids:
+                pv = self.flow.unblock_preview(u, now)
+                what = str(pv.get("what") or "")
+                if what not in ("冷却", "永久不理", "冷却过"):  # 审理中 / 不在名单上：跳过（并计数）
+                    bad += 1
+                    continue
+                acts.append((u, what, pv))
+            if not acts:
+                return {"status": "error", "message": "选的人里没有在冷却中、永久不理、冷却过的"}
+            lines = []
+            for u, what, pv in acts[:20]:
+                if what == "冷却":
+                    try:
+                        until = float((cool.get(u) or {}).get("until") or 0)
+                        txt = "冷却中，到 " + clock.fmt("%H:%M", until) if until else "冷却中"
+                    except (TypeError, ValueError, OverflowError, OSError):
+                        txt = "冷却中"
+                elif what == "永久不理":
+                    txt = "永久不理"
+                else:
+                    txt = "冷却过"
+                lines.append(f"{self._batch_who(u)}：{txt}")
+            if len(acts) > 20:
+                lines.append(f"…还有 {len(acts) - 20} 人")
+            if bad:
+                lines.append(f"跳过 {bad} 个（不在名单上 / 认不出）")
+            if any(pv.get("tell") for _, _, pv in acts):
+                lines.append("会私聊告诉他撤销了（在冷却中 / 永久不理的人；发出去就收不回）")
+            return {"status": "ok", "data": {"confirm": {
+                "title": f"撤销 {len(acts)} 个人的处理？", "lines": lines, "op": "unblock_many",
+                "code": self._confirm_new("unblock_many", tgt), "sec": CONFIRM_SEC, "ok": "确认撤销"}, "msg": ""}}
+        why = self._confirm_take(code, "unblock_many", tgt)
+        if why:
+            return {"status": "error", "message": why}
+        acts = []  # 跟预览同一个口径：只撤预览里列出来的那些人（预览说「跳过」的就真不碰）
+        for u in uids:
+            pv = self.flow.unblock_preview(u)
+            if str(pv.get("what") or "") in ("冷却", "永久不理", "冷却过"):
+                acts.append(u)
+        if not acts:
+            return {"status": "error", "message": "选的人里没有在冷却中、永久不理、冷却过的（刷新一下页面再看）"}
+        n, cnt = 0, {"冷却": 0, "永久不理": 0, "冷却过": 0}
+        for u in acts:
+            try:
+                e = self.flow.unblock(u, "管理员（面板）")
+            except Exception as ex:  # 一个人的存档写不成：接着撤下一个人
+                self._oops("批量撤销", ex, BTAG)
+                continue
+            if not e:  # 这一会儿已经不在名单上了：跳过
+                continue
+            n += 1
+            what = str(e.get("what") or "")
+            if what in cnt:
+                cnt[what] += 1
+            self._mem_block(u)  # v0.6.0：批量撤销也逐个告诉记忆联动
+            self._audit_add(f"撤销了 {self.masker.uid(u)} 的{what}", who)
+        if not n:
+            return {"status": "error", "message": "这几个人都已经不在名单上了（刷新一下页面再看）"}
+        msg = (f"撤销了 {n} 个人的处理（冷却中 {cnt['冷却']} · 永久不理 {cnt['永久不理']}"
+               f" · 冷却过 {cnt['冷却过']}）")
+        return self._ok(msg, full)
+
     def _op_run(self, op, tgt, shown, who, full):
         """确认过了：执行不可逆的那一下 → 回执（state 带上）；执行后记一条打码的审计"""
         if op == "del":
             if not self.lessons.delete(tgt):
                 return {"status": "error", "message": f"没有编号是 {fk.clip(tgt, 12)} 的教训"}
+            self._mem_lesson(tgt)  # v0.6.0：删了就镜给 LivingMemory（它那边也删掉）
             self._audit_add(f"删了教训 {tgt}", who, TAG)
             return self._ok(f"删了教训 {tgt}", full)
         if op == "forget":
@@ -6598,26 +7409,32 @@ class FatfishCourt(Star):
                 f"删了 {shown} 的数据：教训 {r['lessons']} 条，别的记录 {r['other']} 条（{self._forget_names_note(r)}）", full
             )
         e = self.flow.unblock(tgt, "管理员（面板）")
+        self._mem_block(tgt)  # v0.6.0：撤销了 → 让记忆联动把那条镜像删掉
         if e:
             self._audit_add(f"撤销了 {self.masker.uid(tgt)} 的{e.get('what')}", who)
         return self._ok(self._undo_text(shown, e), full)
 
     async def _web_op(self, body, full, who):
-        """新面板的写操作 {op, …}：op 白名单；改教训、清掉冷却过、放开纠错状态立即生效；删教训 / 删某人数据 / 撤销：
+        """新面板的写操作 {op, …}：op 白名单；改教训、清掉冷却过、放开纠错状态立即生效；删教训 / 删某人数据 / 撤销 / 批量撤销：
         第一次只回预览（会动哪些、多少条）+ 60 秒确认码，带确认码再调一次才执行（统一做法一.4）"""
         op = str(body.get("op") or "")
         if op in CTL_OPS:  # v0.5.0（十一.3、十一.4）：面板改配置、「这一阵」
             return self._ctl_op(body, full, who)
-        if op not in WEB_OPS + LESSON_OPS:
+        if op in MEM_OPS:  # v0.6.0（十二.5）：记忆联动的手动同步 / 检索 / 召回（只动 LM，不动本地）
+            return await self._mem_op(op, body, full, who)
+        if op not in WEB_OPS + LESSON_OPS + BATCH_OPS:
             return {"status": "error", "message": f"不认识的操作：{fk.clip(op, 20)}"}
         if op in LESSON_OPS:
             return self._lesson_op(op, body, full, who)
+        if op in BATCH_OPS:  # v0.6.0（十二.4）：目标是一批人（refs），自己一套预览 / 确认码，不过 _op_target
+            return self._unblock_many(body, full, who)
         if op == "edit":
             lid = str(body.get("id") or "")
             fields = body.get("fields") if isinstance(body.get("fields"), dict) else {}
             f = {k: str(v) for k, v in fields.items() if k in EDITABLE}
             if not self.lessons.edit(lid, f):
                 return {"status": "error", "message": "没改成（编号不对，或者没有能改的字段）"}
+            self._mem_lesson(lid)  # v0.6.0：改了 → 让记忆联动把那条重写
             self._audit_add(f"改了教训 {lid}（{'、'.join(FIELD_NAMES[k] for k in f)}）", who, TAG)
             return self._ok(f"改好了教训 {lid}", full)
         if op == "clear":
@@ -6635,6 +7452,7 @@ class FatfishCourt(Star):
             e, why = self.flow.clear_cooled(tgt, "管理员（面板）")
             if e is None:
                 return {"status": "error", "message": f"{shown}：{why}"}
+            self._mem_block(tgt)  # v0.6.0：「冷却过」清掉了 → 让记忆联动跟着改
             self._audit_add(f"清掉了 {self.masker.uid(tgt)} 的「冷却过」", who)
             return self._ok(f"清掉了 {shown} 的「冷却过」：以后再被立案从一审开始（没通知他）", full)
         code = str(body.get("code") or "").strip()
@@ -6669,6 +7487,7 @@ class FatfishCourt(Star):
             ok, why = self.lessons.set_scope(lid, sc)
             if not ok:
                 return {"status": "error", "message": f"没改成：{why}"}
+            self._mem_lesson(lid)  # v0.6.0：范围变了 → 写进 LM 的哪个会话也跟着变
             self._audit_add(f"把教训 {lid} 的范围改成「{sc}」", who, TAG)
             return self._ok(f"教训 {lid} 的范围改成「{sc}」了", full)
         if body.get("uid") not in (None, ""):
@@ -6696,6 +7515,7 @@ class FatfishCourt(Star):
         ok, why, moved = self.lessons.clear_about(lid)
         if not ok:
             return {"status": "error", "message": f"没清成：{why}"}
+        self._mem_lesson(lid)  # v0.6.0：附属人没了（范围可能也跟着变）→ 让记忆联动重写这一条
         self._audit_add(f"清掉了教训 {lid} 的附属人（{self.masker.uid(about)}）" + ("，范围改成「事」" if moved else ""), who, TAG)
         return self._ok(f"清掉了教训 {lid} 的附属人" + ("（范围跟着改成「事」）" if moved else ""), full)
 
@@ -6739,6 +7559,7 @@ class FatfishCourt(Star):
                     "message": "没改成（编号不对，或者没有能改的字段）",
                 }
             logger.info(f"{TAG} 面板：改了教训 {lid}")
+            self._mem_lesson(lid)  # v0.6.0：改了 → 让记忆联动把那条重写
             self._audit_add(f"改了教训 {lid}（{'、'.join(FIELD_NAMES[k] for k in f)}）", who, TAG, log=False)
             return self._ok(f"改好了教训 {lid}", full)
         if m == "clear_cooled":  # v0.4.0 批 5（court-09）：面板「冷却过 → 清掉」—— 只清「冷却过」，不解除永久不理 / 冷却、不通知他
@@ -6748,6 +7569,7 @@ class FatfishCourt(Star):
             e, why = self.flow.clear_cooled(qq, "管理员（面板）")
             if e is None:
                 return {"status": "error", "message": f"{shown}：{why}"}
+            self._mem_block(qq)  # v0.6.0：「冷却过」清掉了 → 让记忆联动跟着改
             self._audit_add(f"清掉了 {self.masker.uid(qq)} 的「冷却过」", who, log=False)
             return self._ok(f"清掉了 {shown} 的「冷却过」：以后再被立案从一审开始（没通知他）", full)
         if m == "clear":

@@ -3,6 +3,8 @@
 体检（统一做法三；court-01、court-C8；v0.5.0 起照十.1 分四级）+ 常见问题表 TROUBLES。纯函数，不依赖 AstrBot
 （fishkit 只用它的打掉长数字 / 截短，和 1.2.0 的体检分级那几个函数）。
 调接口、收集输入、发消息、写日志都在 main.py（_ck_input / checkup_report / _boot_checkup / court_checkup）。
+v0.6.0：每天上限 -1 = 不限（facts 里给 None）。体检按「None / 负数 = 不限」处理：不报「今天次数用完了」、
+文案写「不限」，不会出现 None / -1 这种字样（见 r_cost / r_web / _model_item）。
 
 一 统一结构（三.2：面板接口、指令、日志、/法庭 第一行用同一份）
   report(inp) → {"plugin", "name", "version", "astrbot", "at", "summary": {error, warn, info, ok, skip}, "items": [项], "panel",
@@ -15,7 +17,7 @@
             已经自动停用了重叠的那块、AstrBot 太老缺接口、今天的次数用完了 —— 知道一下就行，不亮状态条；灰）
             · ok 正常（绿）· skip 查不了（这一版拿不到、开机时还没加载、本插件用不上；灰，不算问题）
     ref（v0.5.0 十一.1）：plugin:组.键（本插件配置）/ astrbot:键或地方（AstrBot 的设置、页面）/ card:reload（本插件卡片上的按钮）/
-           panel:（本插件面板）/ peer:<别的插件目录名>/项名 —— where 那句话、面板「体检明细」的「去改」（go）都从它推，
+           panel:（本插件面板）/ peer:<别的插件目录名>/项名 —— where 那句话、面板「体检」页的「去改」（go）都从它推，
            用 fishkit 1.3.0 的位置表（fk.where_text：两版 WebUI 上真有的叫法、一字不差；体检里只写这一版 AstrBot 的点法）；
            本插件不再自己抄一份 AstrBot 位置表（以前的 ASTR 表照的是后端配置大纲，WebUI 上照着找不到）
     scope：global / group:群#xxxx（群里发指令只给 global 和本群的）
@@ -35,17 +37,20 @@
              admins_other 别的不是 QQ 号的几个}
   unreached {notify 几条通知没人收到, deny 私聊发「/法庭 体检」被拒了几次}（v0.5.0：存在 state.json，填好以后清零；有数才变建议）
   modes     {friend, wipe}（off / shadow / auto）
-  web       {ready, prov, why, tool, how, today, limit}
+  web       {ready, prov, why, tool, how, today, limit（None = 不限）}
   stream    {on, strategy}
   tz        {label, doctor, name AstrBot 配的时区名}
   store     {block {broken, mtime}, files [{name, readonly, health, mtime}], broken_files}
-  spend     {uses [{use, key, calls, fail, limit, brk 连续失败停到几点, on 这个用途开着吗, need 上限 0 = 功能停了吗}], line}
+  spend     {uses [{use, key, calls, fail, limit 每天上限（None / 负数 = 不限）, brk 连续失败停到几点, on 这个用途开着吗,
+            need 上限 0 = 功能停了吗}], line}
   clamped   [{key, name, value, used, lo, hi}]（main.cfg_clamped）
   stars     {names 装了并启用的插件名, peers {行 id: {ver, api}}, known 拿得到插件列表吗}
   tools_on  模型手里开着的、会直接拉黑的工具名；tools_known 拿得到工具表吗
   sessions  [{where, scope, ok, why, how}]（最近见过的会话：fishkit session_allows 读的会话开关）
   today     {tool_given, tool_called, cases, judge_nf, judge_fail, screened}
   holds     {n 现在有几条临时设置, text「临时 1 条：所有群先不立案（到 16:00）」}（面板「这一阵」设的；有才写一条提示）
+  memory    {enabled memory.enabled 开着吗, installed LivingMemory 装了并开着吗, status: off / missing / ready / error,
+             text 打码过的一句话（连上 / 出错的原因）, n 已同步几条}（记忆联动；没收到这一块 → 那项查不了）
 
 三 给人看的字（十.1）：一句话状态 headline、/法庭 第一行 status_line、聊天里的体检 chat_text、开机日志 log_lines 都交给 fishkit 1.2.0 的
   check_headline / check_status_line / check_chat / check_log（9 个插件同一套写法），这里只按谁在看（scope）先过滤一遍。
@@ -125,12 +130,15 @@ def _basic() -> frozenset:
 
 NAMES = _names()  # 本插件的配置项 → 中文名（配置表的 description，单测对：一字不差）
 BASIC = _basic()
-GROUP_NAME = {"court": "总开关", "fixup": "纠错庭", "block": "拉黑庭", "guard": "冒充核对", "appeal": "申诉"}
+GROUP_NAME = {"court": "总开关", "fixup": "纠错庭", "block": "拉黑庭", "guard": "冒充核对", "appeal": "申诉",
+              "memory": "记忆联动"}
 SWITCH = {"fixup": "显示高级项", "block": "显示高级项"}  # 纠错庭、拉黑庭组里各有一个「显示高级项」（键都叫 show_advanced）
 ADV_TIP = "先打开这一组的「显示高级项」"
 # 十.3：最外层的「还要调别的」下拉框（show_section）→ 选哪块只显示哪块（选项的值 = 分组键；labels 照这里）
 SECTION_DESC = "还要调别的"
-SECTION = {"court": "总开关和排障", "guard": "冒充核对", "appeal": "申诉"}
+SECTION = {"court": "总开关和排障", "guard": "冒充核对", "appeal": "申诉", "memory": "记忆联动"}
+# 记忆联动（contract §6）：认得名单里要有 LivingMemory；facts["memory"] 由 main.py 收（见 r_memory）
+LM_PEER = "LivingMemory"
 MOD_LABEL = {"text": "文本", "image": "图像", "audio": "音频", "tool_use": "工具使用"}  # AstrBot「模型能力」的勾选项（两版一样）
 FRIEND = {"off": "不删", "shadow": "只提醒", "auto": "真删"}
 WIPE = {"off": "不清", "shadow": "只提醒", "auto": "真清"}
@@ -152,6 +160,7 @@ TIPS = 2  # 群里的「/法庭 体检」在要处理 / 建议后面多列几条
 G_VER, G_QQ, G_SW, G_CAPS, G_TOOL, G_MODEL, G_NOTE = "版本", "QQ", "开关", "能力", "立案工具", "模型", "通知"
 G_BLOCK, G_FIX, G_ASTR, G_TZ, G_STORE, G_COST, G_CONF, G_YIELD, G_TODAY, G_HOLD = (
     "拉黑庭", "纠错庭", "AstrBot 设置", "时区", "存档", "花费", "本插件设置", "同类插件", "今天", "这一阵")
+G_MEM = "记忆联动"
 
 
 # ───────── 去哪改（十一.1：一律用 fishkit 1.3.0 的位置表）─────────
@@ -359,7 +368,7 @@ def r_version(i):
         return item("core.version", G_VER, "ok", "版本", now=f"插件 v{pv} · AstrBot {_s(raw, 24)}（测过）")
     # 没测过的版本只提示（十.1：装的是哪版 AstrBot 不是用户配错了；4.30 正式版一出来新装的人都会是这样）
     return item("core.version", G_VER, "info", "没测过的 AstrBot 版本", now=f"插件 v{pv} · AstrBot {_s(raw, 24)}（测过的是 {TESTED_TEXT}）",
-                why="照样按能力检测跑，拿不到的接口退回旧做法；立案、通知不对劲的话先看体检明细里「能力」那几行",
+                why="照样按能力检测跑，拿不到的接口退回旧做法；立案、通知不对劲的话先看面板「体检」页里「能力」那几行",
                 fix=f"遇到问题时换成 {TESTED_TEXT}，或者等本插件更新", where=W(i, "astrbot:update"), ref="astrbot:update")
 
 
@@ -412,7 +421,7 @@ def r_enabled(i):
     if s.get("court"):
         return item("core.enabled", G_SW, "ok", "总开关", now="开")
     return item("core.enabled", G_SW, "warn", "总开关关着", now="关：两个庭都不做事（门口不挡人、不立案、不核对、不给模型状态）",
-                why="装了等于没装；教训、名单都还留着", fix="要用就打开（面板「体检明细」里能直接打开）", where=W(i, "plugin:court.enabled"),
+                why="装了等于没装；教训、名单都还留着", fix="要用就打开（面板「体检」页里点「去改」就能打开）", where=W(i, "plugin:court.enabled"),
                 ref="plugin:court.enabled")
 
 
@@ -528,13 +537,13 @@ def _model_item(i, grp, rid, label, use_json, gone_why, empty_fix, first=False, 
         if ex is False:
             return item(rid, G_MODEL, "error", f"{label}找不到",
                         now=f"填的是「{_s(pid, 40)}」，AstrBot 里没有这个模型（删了、改了名，或者没启用）",
-                        why=gone_why, fix="重新选一个（面板「体检明细」里就能选；下拉里没有就先去「模型提供商」加）",
+                        why=gone_why, fix="重新选一个（面板「体检」页里就能选；下拉里没有就先去「模型提供商」加）",
                         where=W(i, f"plugin:{key}"), ref=f"plugin:{key}")
         return item(rid, G_MODEL, "skip", label, now=f"填的是「{_s(pid, 40)}」；这一版查不了它在不在")
     now = f"「{NAMES[key]}」留空 = 用这个会话的对话模型（往往最贵）"
     cap, full = _i(j.get("chat_cap")), _i(j.get("cap"))
-    if cap:  # v0.4.0 复查（统一做法一.3）：退到对话模型、每天的上限还是默认的 → 按更低的算
-        now += f"；在用对话模型：每天上限按 {cap} 次算，选个便宜的模型就恢复成 {full or cap} 次"
+    if cap > 0:  # v0.6.0：上限 -1 = 不限（facts 里给 None / 负数都按不限算，不写「按 -1 次算」）
+        now += f"；在用对话模型：每天上限按 {cap} 次算，选个便宜的模型就恢复成 {full if full > 0 else cap} 次"
     # 没另选模型、退到对话模型：提示（十.1），不亮状态条（谁新装都是这样；上限已经按更低的算）
     return item(rid, G_MODEL, "info", f"{label}在用对话模型", now=now,
                 why=f"{use_json}；{DECISION_WHY}",
@@ -549,7 +558,7 @@ def r_judge(i):
         i, "block", "model.judge", "法官模型",
         "法官要写带引用的 JSON（cites、判词），对话模型不一定能稳定照格式写，判不成的从轻放过",
         "每个案子都调不通 → 按没判成算：一审 / 二审从轻放过（关了「法官没判成就放过」= 只冷却、不升级）；日志里一案一行「没判成」",
-        "选一个能稳定照格式写 JSON 的模型（推荐 DeepSeek V4 Pro 开思考；面板「体检明细」里就能选）", first=True,
+        "选一个能稳定照格式写 JSON 的模型（推荐 DeepSeek V4 Pro 开思考；面板「体检」页里就能选）", first=True,
         refs=("astrbot:provider.custom_body",))
 
 
@@ -561,7 +570,7 @@ def r_check(i):
         i, "fixup", "model.check", "核对模型",
         "核对要写多个字段的 JSON（真在纠正吗、错没错、对的是什么），每次核对都按对话模型的价钱算",
         "每次核对都调不通（不扣次数）：只立案、不核对（不认错、不记教训）；连着失败 5 次先停 10 分钟",
-        "选一个便宜、快、不开思考的模型（面板「体检明细」里就能选）")
+        "选一个便宜、快、不开思考的模型（面板「体检」页里就能选）")
 
 
 # v0.5.0（12-01 Mario 定）：「通知谁」没填、AstrBot 的管理员 ID 里没有 QQ 号 —— 两件都是出厂设置，改的是同一处（把自己的 QQ 号加进
@@ -683,6 +692,14 @@ WEB_HOW = {"get_builtin_tool": "4.29.4 的 get_builtin_tool", "class:4.30": "4.3
            "class:4.29": "4.29.4 老位置的内置搜索工具类"}
 
 
+def _lim_text(lim) -> str:
+    """每天上限 → 给人看的字（v0.6.0）：None / 负数 = 不限（面板填 -1，main.py 的 facts 里换成 None）；
+    0 写「上限 0」；正数照写。体检的文案里绝不出现 None / -1"""
+    if lim is None or _i(lim) < 0:
+        return "不限"
+    return f"上限 {_i(lim)}"
+
+
 def r_web(i):
     if not _fixup_live(i):
         return None
@@ -705,7 +722,7 @@ def r_web(i):
                     fix=f"换成测过的 AstrBot（{TESTED_TEXT}），或者先关掉这一项",
                     where=W(i, "plugin:fixup.web_check"), ref="plugin:fixup.web_check")
     return item("fixup.web", G_FIX, "ok", "核对时上网查",
-                now=f"开着：用 {_s(w.get('prov'), 20)}（取工具走 {how}）· 今天查了 {_i(w.get('today'))} 次（上限 {_i(w.get('limit'))}）")
+                now=f"开着：用 {_s(w.get('prov'), 20)}（取工具走 {how}）· 今天查了 {_i(w.get('today'))} 次（{_lim_text(w.get('limit'))}）")
 
 
 def r_streaming(i):
@@ -772,6 +789,9 @@ def r_cost(i):
         use = str(u.get("use") or "")
         suf, key = USE_KEYS.get(use, (re.sub(r"\W", "", use) or "x", ""))
         lim, calls = _i(u.get("limit")), _i(u.get("calls"))
+        # v0.6.0：limit 明确给 None（或者负数）= 不限 → 不报「用完」，也不报「每天最多 0 次」；
+        # facts 里没这个键的（老版本）照旧当 0（有事还是报得出来）
+        unlim = (u.get("limit") is None and "limit" in u) or lim < 0
         brk = _f(u.get("brk"), 0.0)
         cap = f"plugin:{key}" if key else ""
         after = _s(u.get("after") or "", 80)
@@ -779,15 +799,16 @@ def r_cost(i):
             # 连续失败：叫人看那个模型（「去改」指到模型那一项，不指每天上限：上限调大了也是失败）
             mref = USE_MODEL.get(use, cap)
             out.append(item(f"cost.{suf}", G_COST, "warn", f"「{use}」连续失败，先停一会儿", now=f"先停到 {_hm(brk)}（10 分钟，到点自动恢复）",
-                            why=f"这段时间{after or '不调模型'}", fix="到点自动恢复；一直这样就看那个模型能不能调通（体检明细「模型」那几项）",
+                            why=f"这段时间{after or '不调模型'}", fix="到点自动恢复；一直这样就看那个模型能不能调通（面板「体检」页「模型」那几项）",
                             where=W(i, mref) if mref else "", ref=mref, refs=(cap,) if cap and cap != mref else None,
                             short="看那个模型能不能调通"))
-        elif lim <= 0 and u.get("need"):
+        elif not unlim and lim <= 0 and u.get("need"):
             out.append(item(f"cost.{suf}", G_COST, "warn", f"「{use}」每天最多 0 次", now=f"「{NAMES.get(key, key)}」填的 0",
-                            why=after, fix="填一个大于 0 的数（面板「体检明细」里就能改）", where=W(i, cap) if cap else "", ref=cap))
-        elif lim > 0 and calls >= lim:  # 照设定在走、第二天自己清零：提示（十.1）
+                            why=after, fix="填一个大于 0 的数（不想限次数就填 -1；面板「体检」页里就能改）",
+                            where=W(i, cap) if cap else "", ref=cap))
+        elif not unlim and lim > 0 and calls >= lim:  # 照设定在走、第二天自己清零：提示（十.1）
             out.append(item(f"cost.{suf}", G_COST, "info", f"今天「{use}」的次数用完了", now=f"今天 {calls} 次（上限 {lim}）",
-                            why=after, fix="明天自动恢复；常常不够就调大", where=W(i, cap) if cap else "", ref=cap))
+                            why=after, fix="明天自动恢复；常常不够就调大，不想限次数就填 -1", where=W(i, cap) if cap else "", ref=cap))
     line = _s(sp.get("line") or "", 160)
     if out:
         return out
@@ -945,6 +966,33 @@ def r_busy(i):
     return item("caps.busy", G_CAPS, "skip", "这个会话是不是正在回", now="本插件不自己发起一轮（不往流水线里塞请求），用不上")
 
 
+def r_memory(i):
+    """记忆联动（跟 LivingMemory 联动，contract §6）：配置关着 → 提示；没装 LM → 提示（全新安装不能让体检变黄）；
+    连上 → 正常；LM 在但出错 / 暂停中 → 建议（now 写打码过的原因，去哪改指到 plugin:memory.enabled）。
+    facts["memory"] 由 main.py 收：{enabled, installed, status: off/missing/ready/error, text: 打码的一句话, n: 已同步条数}"""
+    m = i.get("memory")
+    if not isinstance(m, dict):
+        return _missing(i, "memory", "memory.link", G_MEM, "记忆联动")
+    status = str(m.get("status") or "").strip().lower()
+    if m.get("enabled") is False or status == "off":
+        return item("memory.link", G_MEM, "info", "记忆联动关着", now="法庭不往外同步记忆（照常判案、拦人）",
+                    fix="想跟 LivingMemory 联动就打开", where=W(i, "plugin:memory.enabled"), ref="plugin:memory.enabled")
+    if status == "ready":
+        return item("memory.link", G_MEM, "ok", "记忆联动",
+                    now=f"已连上 LivingMemory（已同步 {fk.fmt_count(_i(m.get('n')))} 条）")
+    if status == "error":
+        return item("memory.link", G_MEM, "warn", "记忆联动没同步成",
+                    now=_s(m.get("text") or "", 120) or "LivingMemory 那边没同步成",
+                    why="名单、教训还在法庭里（判案、拦人照常），只是还没同步到它的记忆",
+                    fix="看面板「记忆联动」页；连续失败先停一会儿，到点自动再试；也可以关掉这一项",
+                    where=W(i, "plugin:memory.enabled"), ref="plugin:memory.enabled")
+    # missing：没装 LM（或者还没认出来）
+    return item("memory.link", G_MEM, "info", "没装 LivingMemory", now="法庭照常工作，只是不往外同步记忆",
+                why="它是另装的一个插件，联动的记忆归它管；法庭这边不装也能判案、拦人",
+                fix="想用就在插件市场装 LivingMemory，并在它那边配好模型；装好后面板「记忆联动」页会变成已连上",
+                where=W(i, "astrbot:plugins"), ref="astrbot:plugins")
+
+
 def _peer_now(r, peers):
     p = peers.get(r.get("id")) if isinstance(peers, dict) else None
     ver = _s((p or {}).get("ver") or "", 16)
@@ -986,20 +1034,26 @@ def r_yields(i):
                         now=f"AstrBot 函数工具表里 {t} 开着（不知道是哪个插件给的）", why=f"这个工具{yl.BYPASS}",
                         fix=f"找到给这个工具的插件，关掉它的拉黑功能；或者搜 {t}、关掉它那一行的开关。法庭这边不用改",
                         where=W(i, "astrbot:tools"), ref="astrbot:tools"))
-    # 一个都没装：不写「没装…」那一行（面板体检明细最后一行「同类插件：认得 N 个，现在装了 0 个」就是它）
+    # 一个都没装：不写「没装…」那一行（面板「体检」页最后一行「同类插件：认得 N 个，现在装了 0 个」就是它）
     if not i.get("tools_known", True):
         out.append(item("yield.tools", G_YIELD, "skip", "模型手里的工具", now="拿不到 AstrBot 的函数工具表：只按插件名查了"))
     return out
 
 
 def peers_of(i):
-    """面板体检明细最后那行「同类插件：认得 N 个，现在装了 M 个」→ {"known": [名字], "installed": [名字]}；拿不到插件列表 → None"""
+    """面板「体检」页最后那行「同类插件：认得 N 个，现在装了 M 个」→ {"known": [名字], "installed": [名字]}；拿不到插件列表 → None。
+    contract §6：认得的名单里也有 LivingMemory（装了并开着 → 也计进「现在装了」，看 facts["memory"] 的 installed）"""
     i = i if isinstance(i, dict) else {}
     st = i.get("stars")
     if not isinstance(st, dict):
         return None
     hit = {str(r.get("id")) for r in yl.match(st.get("names") or [], [str(t) for t in i.get("tools_on") or []])}
-    return {"known": [str(r["name"]) for r in yl.YIELDS], "installed": [str(r["name"]) for r in yl.YIELDS if r["id"] in hit]}
+    known = [str(r["name"]) for r in yl.YIELDS] + [LM_PEER]
+    installed = [str(r["name"]) for r in yl.YIELDS if r["id"] in hit]
+    mem = i.get("memory")
+    if isinstance(mem, dict) and mem.get("installed"):
+        installed.append(LM_PEER)
+    return {"known": known, "installed": installed}
 
 
 def r_today(i):
@@ -1058,6 +1112,7 @@ RULES = (
     ("caps.hooks", G_CAPS, "会话里关了本插件", r_hooks),
     ("caps.busy", G_CAPS, "这个会话是不是正在回", r_busy),
     ("yield.rows", G_YIELD, "同类插件", r_yields),
+    ("memory.link", G_MEM, "记忆联动", r_memory),
     ("today.counts", G_TODAY, "今天", r_today),
     ("holds.now", G_HOLD, "这一阵", r_holds),
 )
@@ -1149,7 +1204,7 @@ def problems(items) -> list:
 
 def chat_text(rep, scope=None, limit=None) -> str:
     """聊天里回的那段（十.1、十一.2，fishkit.check_chat）：要处理 / 建议照列（要处理在前），群里（scope 是 group:…）最多 CHAT_MAX 条、
-    私聊（AstrBot 管理员看全部）PRIVATE_MAX 条，多的「还有 N 条，去面板「体检明细」看」；再加最要紧的 TIPS 条提示（first 的「新手先做」在前）；
+    私聊（AstrBot 管理员看全部）PRIVATE_MAX 条，多的「还有 N 条，去面板「体检」页看」；再加最要紧的 TIPS 条提示（first 的「新手先做」在前）；
     倒数第二行「只读，没改任何设置；要改的请 AstrBot 管理员在 WebUI 里改。」，最后一行写面板在哪（这一版没有面板时不写）"""
     rep = rep or {}
     if limit is None:
@@ -1210,7 +1265,7 @@ TROUBLES = (
      "a": "不是机器人好友的人私聊多半发不出去：他下次私聊机器人时会补发。"},
     {"id": "all_released", "symptom": "案子全是「法官没判成 → 放过」",
      "look": "体检「法官模型」「花费」两项；日志里「没判成」那几行写着原因",
-     "fix": (("plugin:block.judge_provider_id", "法官模型找不到 → 重新选（面板「体检明细」里就能选）"),
+     "fix": (("plugin:block.judge_provider_id", "法官模型找不到 → 重新选（面板「体检」页里就能选）"),
              ("plugin:block.judge_daily_max", "今天的次数用完 / 连续失败先停了 → 调大，或者先看那个模型能不能调通")),
      "a": "法官模型找不到、调不通，或者今天的次数用完了：重新选法官模型，或者调大「法官每天最多调几次模型」。"},
     {"id": "no_admin_cmd", "symptom": "发 /法庭、/纠错 没反应，或者说权限不够",
@@ -1219,7 +1274,7 @@ TROUBLES = (
      "a": "把你的 QQ 号加进 AstrBot 的「管理员 ID」（给机器人发 /sid 能看到自己的号）。"},
     {"id": "no_check", "symptom": "有人说它说错了，它不认、也没核对",
      "look": "发 /纠错 看今天立了几案、核对了几次；体检「核对模型」「花费」两项；面板「这一阵」里有没有设「先别核对」",
-     "fix": (("plugin:fixup.judge_provider_id", "选一个能用的模型（面板「体检明细」里就能选）"),
+     "fix": (("plugin:fixup.judge_provider_id", "选一个能用的模型（面板「体检」页里就能选）"),
              ("plugin:fixup.check", "关了 → 打开")),
      "a": "「核对用哪个模型」选一个能用的模型；今天核对的次数用完或者连续失败先停了的，明天 / 到点自己恢复。"},
     {"id": "fixup_idle", "symptom": "纠错庭什么都不做",
@@ -1250,7 +1305,7 @@ TROUBLES = (
      "fix": (("plugin:court.debug_raw", "排障时打开（30 分钟后自动回到打码）"),),
      "a": "故意打的码；排障时打开「排障：日志里显示原号」，30 分钟后自动回到打码。"},
     {"id": "other", "symptom": "别的问题",
-     "look": "发 /法庭 体检（只读、不花钱、不改设置）；群主、群管理员在本群也能发；面板最上面点开「体检明细」能看全部",
+     "look": "发 /法庭 体检（只读、不花钱、不改设置）；群主、群管理员在本群也能发；面板「体检」页能看全部（每条带「去改」）",
      "fix": (("", "照体检每一条写的「改」去改；还不行，带上 /法庭 体检 的回复去反馈"),),
      "a": "发 /法庭 体检，按它说的改。"},
 )
@@ -1323,4 +1378,4 @@ __all__ = ["report", "run_all", "summarize", "visible", "headline", "status_line
            "where_of", "where_plugin", "where_astr", "ref_name", "hidden", "schema", "item", "lacks_tool", "TIPS",
            "mods_text", "norm_ver", "RULES", "NAMES", "BASIC", "STATUSES", "LABEL", "TESTED", "CHAT_MAX", "PRIVATE_MAX", "CACHE_SEC",
            "CMD_AGE", "CMD_EVERY", "SESSIONS_MAX", "SEEN_MAX", "DENY_TEXT", "DENY_PRIVATE", "deny_private_text", "CMD", "CMD_HINT", "TAG",
-           "SECTION", "SECTION_DESC", "SWITCH", "ADV_TIP"]
+           "SECTION", "SECTION_DESC", "SWITCH", "ADV_TIP", "LM_PEER", "G_MEM"]

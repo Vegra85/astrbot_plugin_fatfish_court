@@ -545,8 +545,8 @@ def t_text():
     check("本插件不看那边的总开关" in wh and "开了对话模型自己也能搜" not in wh and len(wh) <= 80,
           "「核对时上网查」的提示：用 AstrBot 网页搜索里选的服务商和 key，本插件不看总开关（跟体检的说法一样；80 字以内）", wh)
     check("管理员 ID" in ch and "第一次用" in ch and len(ch) <= 80, "「第一次用」提到 AstrBot 的管理员 ID（管理指令、私聊体检靠它）", ch)
-    check("没另选模型（用对话模型）时最多 50 次" in jh and len(jh) <= 80,
-          "「每天最多核对几次」的提示写明藏着的规则：没另选模型时最多 50 次（十一.7）", jh)
+    check("-1 = 不限" in jh and "0 = 不核对" in jh and "用对话模型" in jh and len(jh) <= 80,
+          "「每天最多核对几次」的提示写明：-1 = 不限、0 = 不核对（用对话模型核对时也按它算）", jh)
     check(cu.deny_private_text("10005").startswith("私聊里只认 AstrBot 管理员") and "（10005）" in cu.deny_private_text("10005")
           and "（" not in cu.deny_private_text("webchat").split("QQ 号", 1)[1][:2], "私聊被拒的那一句：带他自己的号（不是数字的号不写）")
 

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>预览 · 鱼力max · 法庭</title>
+<!-- 本地预览夹具：file:// 直接打开。引的是真正的外壳 css / js；假桥、假数据是本目录里的 sample_*.js。
+     用法：harness.html?page=doctor  harness.html?page=spend  harness.html?theme=light  harness.html?lm=missing
+     页面文件（court_pages_a.js / court_pages_b.js）还没放上来时用占位页顶着导航，放上来以后自动换成真的。 -->
+<link rel="stylesheet" href="../../views/panel/court_panel.css">
+</head>
+<body>
+<script src="mock_bridge.js"></script>
+<script src="../../views/panel/court_panel.js"></script>
+<script>
+/* 页面文件按 index.html 的顺序引；?stub=1 = 假装页面文件还没放上来（看外壳的「这一页还没接上」占位）。
+   用 document.write 引是为了「引不引」也能按参数决定；正常预览不写这个参数。 */
+(function () {
+  var stub = false;
+  try { stub = new URLSearchParams(location.search).get("stub") === "1"; } catch (e) { /* 老浏览器 */ }
+  if (stub) return;
+  var end = "<" + "/script>";
+  document.write('<script src="../../views/panel/court_pages_a.js" onerror="window.__MISSING_A = 1">' + end);
+  document.write('<script src="../../views/panel/court_pages_b.js" onerror="window.__MISSING_B = 1">' + end);
+})();
+</script>
+<script src="sample_state.js"></script>
+<script src="sample_doctor.js"></script>
+<script src="sample_spend.js"></script>
+<script>
+(function () {
+  "use strict";
+  var CP = window.CourtPanel;
+  if (!CP) { document.body.textContent = "court_panel.js 没加载上（先看路径对不对）。"; return; }
+  // 主题：默认暗色；?theme=light 时先按浅色画，假桥 ready() 也回 isDark:false
+  if (window.__PREVIEW && window.__PREVIEW.theme === "light") {
+    document.documentElement.setAttribute("data-theme", "light");
+  }
+  // ?lm=missing：样例切成「没装 LivingMemory」那一份（假桥按 __PREVIEW.lm 自己挑）
+  window.__SAMPLE = window.__SAMPLE || {};
+  window.__SAMPLE.state = (window.__PREVIEW && window.__PREVIEW.lm === "missing")
+    ? window.__SAMPLE_STATE_LM_MISSING : window.__SAMPLE_STATE;
+  // ?clean=1：去掉「面板改过又被盖回去」的黄条和存档坏掉的黄条，看页头下面没有黄条时不留空隙
+  if (window.__PREVIEW && window.__PREVIEW.clean === "1") {
+    window.__SAMPLE.state.conf_overridden = [];
+    window.__SAMPLE.state.block.broken = "";
+  }
+
+  // 页面文件缺失时的占位（有真页面时 merge 会按同一个 key 换成真的：位置不变、标题用真的）
+  // 顺序 = 契约 §5：01 控制台 … 10 设置
+  var ORDER = [
+    ["home", "控制台", "DASHBOARD"],
+    ["overview", "总览", "OVERVIEW"],
+    ["doctor", "体检", "INSPECT"],
+    ["monitor", "运行监控", "MONITOR"],
+    ["cases", "案件队列", "CASES"],
+    ["block", "拉黑庭", "BLOCK"],
+    ["lessons", "教训库", "LESSONS"],
+    ["memory", "记忆联动", "MEMORY"],
+    ["spend", "花费", "SPEND"],
+    ["settings", "设置", "SETTINGS"]
+  ];
+  function stub(key, title, kicker) {
+    return {
+      key: key, title: title, kicker: kicker,
+      render: function (el, st, P) {
+        var why = key === "home" || key === "overview" || key === "monitor" || key === "cases"
+          ? "court_pages_a.js" : "court_pages_b.js";
+        el.innerHTML = '<div class="cp-hero"><span class="cp-hero-kicker">PREVIEW · 本地预览</span>' +
+          '<h3 class="cp-hero-title">这一页还没接上</h3>' +
+          '<p class="cp-hero-body">' + P.esc(title) + " 这一页要画的内容在 " + P.esc(why) +
+          " 里；本地预览时那个文件还没放上来，所以这里只有外壳。" +
+          "外壳的侧栏、页头横幅、消息区、「这一阵」都已经在跑。</p></div>" +
+          P.empty("等页面文件放进来，这一格就是「" + title + "」了。");
+      }
+    };
+  }
+  var pages = ORDER.map(function (row) {
+    if (row[0] === "doctor") return { key: "doctor", title: "体检", kicker: "INSPECT", render: CP.builtins.doctor };
+    if (row[0] === "spend") return { key: "spend", title: "花费", kicker: "SPEND", render: CP.builtins.spend };
+    return stub(row[0], row[1], row[2]);
+  });
+
+  // ── 跟 views/panel/index.html 的 mount 配置一样（改那边就同步这边；本地预览不引 index.html）──
+  function n0(x) { return x == null || x === "" ? 0 : x; }
+  function reloadAt(st) { return (st.wheres || {}).reload || "插件卡片底部的刷新图标（重载插件）"; }
+  function holdAsk(word) {
+    return function (body, scopeText) {
+      if (body.scope !== "*") return null;
+      var t = body.until === "morning" ? "到明早 8 点" :
+        (Number(body.hours || 0) < 1 ? Math.round(Number(body.hours) * 60) + " 分钟" : body.hours + " 小时");
+      return { title: "所有群都「" + word + "」" + t + "？", ok: "所有群都" + word,
+        lines: [word === "先不立案"
+          ? "这段时间模型拿不到立案工具；已经在名单上的人照旧挡，管理员「/法庭 立案」照常。"
+          : "这段时间有人说它错了照样立案、记一笔，只是不调模型核对（不花钱）。",
+          "到点自己恢复；在「这一阵」下面「现在临时生效的」里能撤销。"] };
+    };
+  }
+  function holdButtons(st) {
+    var b = st.block || {}, wh = st.wheres || {};
+    var noFile = st.all === false ? "「开启 鱼力max · 法庭」关着：本来就什么都不做" :
+      (!b.enabled ? "拉黑庭关着：本来就不立案（" + (wh.block || "") + "）" :
+        (!b.model_file ? "「模型能自己立案」关着：模型本来就立不了案" : ""));
+    var noCheck = st.all === false ? "「开启 鱼力max · 法庭」关着：本来就什么都不做" :
+      (!st.enabled ? "纠错庭关着：本来就不核对（" + (wh.fixup || "") + "）" :
+        (!st.court || !st.check ? "纠错庭现在本来就不核对（「有人指出说错了 → 立案」或「立案后让判断模型核对」关着）" : ""));
+    return [
+      { label: "先不立案", kind: "nofile", why: noFile, ask: holdAsk("先不立案") },
+      { label: "先别核对", kind: "nocheck", why: noCheck, ask: holdAsk("先别核对") }
+    ];
+  }
+
+  CP.mount({
+    name: "法庭",
+    plugin: "astrbot_plugin_fatfish_court",
+    repo: "github.com/Vegra85/astrbot_plugin_fatfish_court",
+    poll: 15,
+    confirmField: "code",
+    page: window.__PREVIEW.page || "",
+    pages: pages,
+    enabled: function (st) { return st.all; },
+    stats: function (st) {
+      var c = st.cards || {};
+      return ["冷却中 " + n0(c.cooling) + " 个", "永久不理 " + n0(c.blocked) + " 个"];
+    },
+    banner: function (st) {
+      var b = st.block || {};
+      return b.broken ? "拉黑庭的存档" + b.broken + "：这次只读不写（不立案）。修好或者删掉 block.json，再点" + reloadAt(st) + "。" : "";
+    },
+    onState: function (st) { if (typeof st.now === "number") st._skew = st.now - Date.now() / 1000; },
+    holds: {
+      title: "这一阵（临时，到点自己恢复）",
+      help: "先不立案 = 选的群 / 所有群 / 私聊这一阵不给模型立案工具（群里在互怼玩、在测机器人时用；「所有群」不含私聊，私聊单独选）；" +
+        "已经在名单上的人照旧挡，管理员「/法庭 立案」照常。" +
+        "先别核对 = 纠错庭照样立案、记一笔，只是不调模型核对（省钱）。都只会少做、不会多做；长期的去插件配置里改。",
+      private: true,
+      buttons: holdButtons,
+      empty: "现在没有临时设置，全按配置走。"
+    },
+    debug: {
+      title: "排查用（面板操作记录、上次试判）",
+      export: { endpoint: "export", params: {}, filename: "fatfish_court_排障信息.json", label: "导出排障信息（打过码）" }
+    },
+    isState: function (d) { return !!(d && d.block); }
+  });
+
+  // ?debug=1：把布局尺寸和当前页的文字打一块 <pre id="cp-debug">（自查用；正常预览不写这个参数）
+  if (window.__PREVIEW && window.__PREVIEW.debug === "1") {
+    setTimeout(function () {
+      var pg = document.getElementById("cp-page");
+      var t = document.createElement("pre");
+      t.id = "cp-debug";
+      t.textContent = JSON.stringify({
+        inner: window.innerWidth,
+        scroll: document.documentElement.scrollWidth,
+        body: document.body.scrollWidth,
+        nav: document.querySelectorAll("[data-cp-nav]").length,
+        page: CP.page,
+        kicker: (document.getElementById("cp-kicker") || {}).textContent,
+        text: String((pg && pg.textContent) || "").slice(0, 240)
+      });
+      document.body.appendChild(t);
+    }, 1200);
+  }
+})();
+</script>
+</body>
+</html>

@@ -262,7 +262,7 @@
         "description": "法官每天最多调几次模型",
         "type": "int",
         "default": 60,
-        "hint": "一审、二审、再审每次都算（失败的不算）。到了：一审 / 二审按没判成从轻放过、再审不动。默认按每天开庭 10 次、每案再审 3 次留了余量",
+        "hint": "一审、二审、再审每次都算（失败的不算）。-1 = 不限，0 = 不调。到了：一审 / 二审按没判成从轻放过、再审不动",
         "condition": {
           "show_advanced": true
         }
@@ -271,7 +271,7 @@
         "description": "试审每天最多调几次法官",
         "type": "int",
         "default": 10,
-        "hint": "「/法庭 试审 <谁> 确认」：拿他现在的卷宗调一次法官、什么都不执行（失败的不算）。单独记账，不占上面法官的次数。0 = 不能试审",
+        "hint": "「/法庭 试审 <谁> 确认」：拿他现在的卷宗调一次法官、什么都不执行，不占法官的次数（失败的不算）。-1 = 不限，0 = 不能试审",
         "condition": {
           "show_advanced": true
         }
@@ -280,7 +280,7 @@
         "description": "试判每天最多调几次法官",
         "type": "int",
         "default": 60,
-        "hint": "「/法庭 试判」：拿内置的 19 个情景跑法官，一轮 = 19 次 × 每个情景几次；剩下的不够跑完一轮就不开始。单独记账，不占法官的次数。0 = 不能试判",
+        "hint": "「/法庭 试判」：拿内置的 19 个情景跑法官（不占法官的次数），一轮 = 19 次 × 每个情景几次；不够跑完一轮就不开始。-1 = 不限，0 = 不能试判",
         "condition": {
           "show_advanced": true
         }
@@ -559,7 +559,7 @@
         "description": "每天最多核对几次",
         "type": "int",
         "default": 200,
-        "hint": "防有人刷「你说错了」烧钱；到了只立案不核对，失败的不算。没另选模型（用对话模型）时最多 50 次",
+        "hint": "防有人刷「你说错了」烧钱；到了只立案不核对，失败的不算。-1 = 不限，0 = 不核对（用对话模型核对时也按它算）",
         "condition": {
           "show_advanced": true
         }
@@ -595,7 +595,7 @@
         "description": "每天最多上网查几次",
         "type": "int",
         "default": 30,
-        "hint": "每次按 AstrBot 里配的搜索服务商计费；到了只核对、不上网",
+        "hint": "每次按 AstrBot 里配的搜索服务商计费；到了只核对、不上网。-1 = 不限，0 = 不上网查",
         "condition": {
           "show_advanced": true
         }
@@ -721,7 +721,7 @@
         "description": "每天最多重写几次",
         "type": "int",
         "default": 30,
-        "hint": "只发数字的题取不出数字、让对话模型重写一次算一次（失败的不算）；到了不重写（这条不发）。0 = 不重写",
+        "hint": "只发数字的题取不出数字、让对话模型重写一次算一次（失败的不算）；到了不重写（这条不发）。-1 = 不限，0 = 不重写",
         "condition": {
           "show_advanced": true
         }
@@ -808,13 +808,15 @@
       "none",
       "court",
       "guard",
-      "appeal"
+      "appeal",
+      "memory"
     ],
     "labels": [
       "不调",
       "总开关和排障",
       "冒充核对",
-      "申诉"
+      "申诉",
+      "记忆联动"
     ],
     "hint": "选哪块就只显示哪块；不调 = 收起来，改过的照样生效。"
   },
@@ -933,6 +935,33 @@
         "type": "bool",
         "default": true,
         "hint": "转给管理员以后私聊他一条系统消息「申诉已经转给管理员了，处理之前法庭的决定照旧」；又申诉的回一句（12 小时最多一次）。关掉：申诉的人收不到任何回话"
+      }
+    }
+  },
+  "memory": {
+    "description": "记忆联动",
+    "type": "object",
+    "condition": {
+      "show_section": "memory"
+    },
+    "items": {
+      "enabled": {
+        "description": "跟 LivingMemory 联动",
+        "type": "bool",
+        "default": true,
+        "hint": "装了 LivingMemory 才生效：把拉黑记录、名单和教训同步一份到它的记忆里，机器人跟那个人聊天时能想起他之前因为什么被冷却过；没装法庭照常工作"
+      },
+      "lessons": {
+        "description": "教训也同步过去",
+        "type": "bool",
+        "default": true,
+        "hint": "关了只同步名单：教训留在法庭里（核对、记教训照常，只是不进 LivingMemory 的记忆）"
+      },
+      "plugin_name": {
+        "description": "LivingMemory 的插件名（一般不用改）",
+        "type": "string",
+        "default": "astrbot_plugin_livingmemory",
+        "hint": "认它用：装的是改过名的版本才要改，填插件目录名（比如 astrbot_plugin_livingmemory）"
       }
     }
   }

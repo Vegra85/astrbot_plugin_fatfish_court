@@ -8,6 +8,7 @@ python tests/test_checkup.py [插件目录 默认上一层]
       active=False → 错误；没注册 → skip；某个会话单独用的模型没勾 → 错误（只给那个群看）
    ③ 法官 / 核对模型：填了但找不到 → 要处理；留空 → 提示「在用对话模型」（写明决策模型为什么用不上）；开机时模型还没加载 → skip
    ④ 通知 / AstrBot 管理员 / 真删好友真清数据 / 上网查 / 流式 / 会话开关 / 花费 / 存档 / 时区 / 数字项越界 / 能力
+      （v0.6.0：每天上限 -1 = 不限、facts 里给 None —— 花费 / 上网查 / 核对模型那几项不误报「用完」、文案写「不限」）
    ⑤ 同类插件（core/yields.py）：原来的纠错插件 → 提示（纠错庭自动停用、交给它）；增强模式（enhance_ban_user）/ 礼貌性沉默 /
       告状机（complain_to_receivers）→ 建议；只列装了并启用的（「认得几个、装了几个」在 report 的 peers）；只提醒、不碰它们
    ⑥ 引用：每个 plugin: 引用在配置表里真有、中文名一字不差；高级项写了「先打开这一组的「显示高级项」」、整组收着的写「还要调别的」选哪块；
@@ -170,8 +171,9 @@ rp = cu.report(base(), rules)
 rk = [cu.STATUSES.index(x["status"]) for x in rp["items"]]
 check(rk == sorted(rk) and rp["items"][-1]["status"] == "skip" and rp["summary"]["skip"] >= 2 and rp["plugin"] == "astrbot_plugin_fatfish_court"
       and rp["version"] == f"v{PVER}" and isinstance(rp["at"], int) and set(rp["summary"]) == set(cu.STATUSES)
-      and rp["headline"] == "正常" and rp["peers"]["installed"] == [] and len(rp["peers"]["known"]) == len(yl.YIELDS),
-      "report：三.2 的外壳（plugin / version / at / summary 五级 / items 按 要处理 → 建议 → 提示 → 正常 → 查不了 排）+ headline + peers")
+      and rp["headline"] == "正常" and rp["peers"]["installed"] == [] and len(rp["peers"]["known"]) == len(yl.YIELDS) + 1,
+      "report：三.2 的外壳（plugin / version / at / summary 五级 / items 按 要处理 → 建议 → 提示 → 正常 → 查不了 排）+ headline + peers"
+      "（认得的名单里另有 LivingMemory）")
 check(cu.run_all("不是 dict") is not None and cu.report(None)["items"], "输入不是 dict：照样跑（缺的块 → 那几项查不了 / 不报）")
 odd = keep(cu.run_all({}))
 check(odd and {x["status"] for x in odd} == {"skip"},
@@ -369,6 +371,32 @@ check(st(r, "cost.today") == "ok", "试判每天 0 次（不能试判）：不�
 r = keep(run(base(spend={"uses": [{"use": "核对", "calls": 200, "fail": 0, "limit": 200, "brk": 0, "on": False, "need": True}]})))
 check(st(r, "cost.today") == "ok", "关着的用途（核对关了）：额度满了也不报")
 check(st(b0, "cost.today") == "ok" and "法官 1 次" in one(b0, "cost.today")["now"], "正常：花费那一行（今天各用途 次数 / 上限）")
+# v0.6.0：每天上限 -1 = 不限（main.py 的 facts 里给 None）；体检不报「用完 / 0 次」，文案写「不限」
+r = keep(run(base(spend={"uses": [{"use": "核对", "calls": 9999, "fail": 0, "limit": None, "brk": 0, "on": True, "need": True,
+                                   "after": "只立案"}],
+                   "line": "花费（今天，只算法庭自己调的模型）：核对 1千 次（不限）"})))
+check(st(r, "cost.today") == "ok" and not by(r, "cost.check") and "（不限）" in one(r, "cost.today")["now"],
+      "核对的上限是不限（None）：今天调了 9999 次也不报「用完」，花费那行写「不限」", one(r, "cost.today"))
+r = keep(run(base(spend={"uses": [{"use": "法官", "calls": 9999, "fail": 0, "limit": None, "brk": 0, "on": True, "need": True,
+                                   "after": "从轻放过"}]})))
+bad_txt = [(x["id"], x["now"]) for x in r if x["id"].startswith("cost.")
+           and ("None" in str(x.get("now")) or "-1" in str(x.get("now")))]
+
+check(st(r, "cost.today") == "ok" and not by(r, "cost.judge") and not bad_txt,
+      "法官的上限是不限（None）：不报「每天最多 0 次」、文案里没有 None / -1", bad_txt)
+r = keep(run(base(spend={"uses": [{"use": "法官", "calls": 5, "fail": 0, "limit": -1, "brk": 0, "on": True, "need": True,
+                                   "after": "从轻放过"}]})))
+check(st(r, "cost.today") == "ok" and not by(r, "cost.judge"), "上限是 -1（没换成 None 的旧 facts）也按不限算，不误报 0 次")
+r = keep(run(base(switch={"web_check": True}, web={"ready": True, "prov": "tavily", "tool": True, "how": "class:4.30", "today": 5,
+                          "limit": None})))
+x = one(r, "fixup.web")
+check(x and x["status"] == "ok" and "（不限）" in x["now"] and "上限 0" not in x["now"] and "None" not in x["now"],
+      "上网查的上限是不限（None）：写「（不限）」，不写「上限 0」", x)
+r = keep(run(base(judge={"block": {"id": "法官模型", "exists": True},
+                          "fixup": {"id": "", "exists": None, "chat_cap": -1, "cap": -1}})))
+x = one(r, "model.check")
+check(x and "每天上限按" not in x["now"] and "-1" not in x["now"],
+      "核对退到对话模型、上限是不限（chat_cap 给的 -1）：不写「每天上限按 -1 次算」", x)
 r = keep(run(base(store={"block": {"broken": "读坏了（不是能用的 JSON）", "mtime": 0}})))
 x = one(r, "store.block")
 check(x and x["status"] == "error" and "只读" in x["why"] and "不立案" in x["why"], "block.json 坏了 → 错误「拉黑庭只读、不立案」", x)
@@ -417,9 +445,9 @@ x = one(r, "yield.old_fixup")
 check(x and x["status"] == "info" and "纠错庭停用" in x["now"] and "停用" in x["fix"] and "让路" not in str(x),
       "原来的纠错插件也开着 → 提示（十.1：纠错庭已经自动停用、交给它；不用「让路」这个词）", x)
 pe = cu.report(base(stars={"names": ["astrbot_plugin_fatfish_fixup", "astrbot_plugin_tattle"]}))["peers"]
-check(pe["installed"] == ["大肥鱼 · 纠错（原来的纠错插件）", "LLM 告状机 tattle"] and len(pe["known"]) == len(yl.YIELDS)
+check(pe["installed"] == ["大肥鱼 · 纠错（原来的纠错插件）", "LLM 告状机 tattle"] and len(pe["known"]) == len(yl.YIELDS) + 1
       and "peers" not in cu.report(base(stars=None)),
-      "report 的 peers：认得几个（同类插件表里的全部）、装了哪几个（面板体检明细最后一行）；拿不到插件列表 → 不给", pe)
+      "report 的 peers：认得几个（同类插件表里的全部 + LivingMemory）、装了哪几个（面板体检明细最后一行）；拿不到插件列表 → 不给", pe)
 for name, tool, rid in (("astrbot_plugin_astrbot_enhance_mode", "enhance_ban_user", "enhance_mode"),
                         ("astrbot_plugin_polite_silence", "", "polite_silence"),
                         ("astrbot_plugin_tattle", "complain_to_receivers", "tattle")):
@@ -1046,6 +1074,51 @@ for f in ("core/checkup.py", "core/yields.py"):
           f"{f}：纯逻辑（不碰 AstrBot、不用 logging、不读插件配的值；checkup 只读配置表拿中文名、去哪改）、没有 5 位以上的数")
 me = Path(__file__).resolve()
 check(not re.findall(r"\d{6,}", me.read_text(encoding="utf-8")), "这个测试文件里没有 6 位以上的数")
+
+# ═══════════════ ⑬ 记忆联动（contract §6） ═══════════════
+print("\n[⑬ 记忆联动：配置关着 / 没装 LM / 已连上 / 出错暂停；peers 里有 LivingMemory]")
+MEM_OFF = {"enabled": False, "installed": False, "status": "off", "text": "", "n": 0}
+MEM_MISS = {"enabled": True, "installed": False, "status": "missing", "text": "", "n": 0}
+MEM_OK = {"enabled": True, "installed": True, "status": "ready", "text": "已连上 LivingMemory", "n": 12}
+MEM_ERR = {"enabled": True, "installed": True, "status": "error", "text": "LivingMemory 那边没回话"}
+MEM_WHERE = "插件卡片上的齿轮 →「还要调别的」选「记忆联动」→「跟 LivingMemory 联动」"
+r = keep(run(base(memory=MEM_OFF)))
+x = one(r, "memory.link")
+check(x and x["status"] == "info" and x["group"] == cu.G_MEM and "关着" in x["title"]
+      and "照常判案、拦人" in x["now"] and x["ref"] == "plugin:memory.enabled" and x["where"] == MEM_WHERE,
+      "配置关着 → 提示：法庭不往外同步记忆（照常判案、拦人）；去哪改指到「跟 LivingMemory 联动」", x)
+r = keep(run(base(memory=MEM_MISS)))
+x = one(r, "memory.link")
+check(x and x["status"] == "info" and "没装 LivingMemory" in x["title"] and "照常工作" in x["now"]
+      and "插件市场" in x["fix"] and "面板「记忆联动」页" in x["fix"] and x["ref"] == "astrbot:plugins",
+      "开着、没装 LM → 提示：法庭照常工作，只是不往外同步记忆；怎么写清楚装哪、装好以后怎样", x)
+check(st(r, "memory.link") == "info" and cu.report(base(memory=MEM_MISS))["headline"] == "正常"
+      and not [y for y in run(base(memory=MEM_MISS)) if y["status"] in ("error", "warn")],
+      "全新安装（没装 LM）：这一项是提示，不让体检变黄、不亮状态条")
+r = keep(run(base(memory=MEM_OK)))
+x = one(r, "memory.link")
+check(x and x["status"] == "ok" and "已连上 LivingMemory" in x["now"] and "已同步 12 条" in x["now"] and not x["ref"],
+      "开着、已连上 → 正常：已连上 LivingMemory（已同步几条）", x)
+r = keep(run(base(memory=MEM_ERR)))
+x = one(r, "memory.link")
+check(x and x["status"] == "warn" and "LivingMemory 那边没回话" in x["now"] and "面板「记忆联动」页" in x["fix"]
+      and "自动再试" in x["fix"] and x["ref"] == "plugin:memory.enabled" and x["where"] == MEM_WHERE,
+      "LM 在但出错 / 暂停中 → 建议（写原因；去面板那一页看、到点自动再试、也能关掉；去哪改指到「跟 LivingMemory 联动」）", x)
+check(st(keep(run(base(memory={"enabled": True, "installed": True, "status": "error", "text": "QQ" + BIG}))), "memory.link") == "warn"
+      and not LONG.search(texts([one(run(base(memory={"enabled": True, "installed": True, "status": "error",
+                                                  "text": "QQ" + BIG})), "memory.link")])),
+      "出错原因里带长数字（号）：写出来也是打掉码的")
+check(st(keep(run(base(memory=None))), "memory.link") == "skip" and st(keep(run({})), "memory.link") == "skip",
+      "拿不到记忆联动的事实（main.py 没给这一块）→ 这一项查不了，不乱报")
+pe = cu.report(base(memory=MEM_OK))["peers"]
+check(pe and cu.LM_PEER in pe["known"] and cu.LM_PEER in pe["installed"] and len(pe["known"]) == len(yl.YIELDS) + 1,
+      "peers 的认得名单里有 LivingMemory；装了并开着 → 也算「现在装了」", pe)
+pe2 = cu.report(base(memory=MEM_MISS))["peers"]
+check(pe2 and cu.LM_PEER in pe2["known"] and cu.LM_PEER not in pe2["installed"], "没装 LM：认得出它、但不算装了", pe2)
+check(cu.peers_of(base())["known"] == [r["name"] for r in yl.YIELDS] + [cu.LM_PEER],
+      "认得的名单里一直有 LivingMemory（跟有没有收到记忆联动那块无关）")
+check(cu.SECTION.get("memory") == "记忆联动" and "记忆联动" in cu.GROUP_NAME.values(),
+      "「还要调别的」选「记忆联动」：SECTION / 分组名跟配置表一致（「去改」那句才对）")
 
 ok = sum(1 for c_, _ in RES if c_)
 bad = [m_ for c_, m_ in RES if not c_]

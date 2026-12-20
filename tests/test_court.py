@@ -81,8 +81,8 @@ PVER = MVER.group(1) if MVER else "?"
 # ═══════════════ 1 配置 / 元数据 / 钩子 ═══════════════
 print("[1 配置 / 元数据 / 钩子]")
 check(
-    set(SCHEMA) == {"court", "fixup", "block", "guard", "appeal", "show_section"},
-    "配置分组：总开关 / 纠错庭 / 拉黑庭 / 冒充核对 / 申诉（v0.5.0 最外层另有「还要调别的」下拉框）",
+    set(SCHEMA) == {"court", "fixup", "block", "guard", "appeal", "show_section", "memory"},
+    "配置分组：总开关 / 纠错庭 / 拉黑庭 / 冒充核对 / 申诉 / 记忆联动（v0.5.0 最外层另有「还要调别的」下拉框）",
     list(SCHEMA),
 )
 miss = [
@@ -1641,15 +1641,25 @@ need = [
     "core/block_log.py",
     "core/impostor.py",
     "core/selftest.py",
+    "core/memory.py",
+    "core/panel_data.py",
     "data/court_cases.json",
     "views/panel/index.html",
+    "views/panel/court_panel.js",
+    "views/panel/court_pages_a.js",
+    "views/panel/court_pages_b.js",
+    "views/panel/court_panel.css",
 ]
 check(
     all((d / x).is_file() for x in need),
     "拉黑庭的文件齐全",
     [x for x in need if not (d / x).is_file()],
 )
-html = (d / "views" / "panel" / "index.html").read_text(encoding="utf-8")
+# v0.6.0：页面的文字都在外壳和两个页面文件里（index.html 只剩引用和配置）→ 四个拼起来查
+html = "\n".join(
+    (d / "views" / "panel" / x).read_text(encoding="utf-8")
+    for x in ("index.html", "court_panel.js", "court_pages_a.js", "court_pages_b.js")
+)
 check(
     all(
         x in html
