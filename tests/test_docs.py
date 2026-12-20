@@ -11,14 +11,18 @@
     每个「## 」标题前一行是 <a id>
   D README 瘦身（统一做法十.5，v0.5.0）：只有 3 步上手、常见问题、常用配置、反馈四节（AstrBot 的插件详情页把 README 全文显示出来），
     留一行完整地址指向 docs/详细说明.md；常见问题 = core/checkup.py faq_markdown(FAQ_IDS)（4～8 行，体检里带的 faq.q 都在里面），
-    常用配置列的就是默认露出来的那几项。docs/详细说明.md：章节照模板的顺序、每节有 <a id>；不常见的那几条常见问题 = faq_markdown(其余的)；
+    外加 v0.6.0 的两行记忆联动排查（只写在 README，不在体检表里）；常用配置列的就是默认露出来的那几项，
+    外加一行「跟 LivingMemory 联动（memory.enabled）」（它收在「还要调别的」里，是给人指路的）。docs/详细说明.md：章节照模板的顺序
+    （面板后面多一节「和 LivingMemory 联动」）、每节有 <a id>；不常见的那几条常见问题 = faq_markdown(其余的)；
     「和别的插件一起装」= core/yields.py markdown()；「花多少钱」里每个用途的「到上限以后」= core/spend.py AFTER；配置表里每个配置项
-    （中文名 + 键 + 默认值）都在、常用 / 高级分得跟 _conf_schema.json 一样；main.py 认的指令都写了；README 里没有词表里要换掉的自造词
+    （中文名 + 键 + 默认值）都在、常用 / 高级分得跟 _conf_schema.json 一样；main.py 认的指令都写了（外加 `/法庭 记忆`）；
+    README 里没有词表里要换掉的自造词
   E 号码、链接、图：README 里 6 位以上的数字只在「反馈」一节（作者定的公开反馈群号），别的文档一个都没有；外链只有作者自己的 GitHub；
     没有相对路径的图
   F CHANGELOG（七.2、十.5、十.8）：只留最近 3 个版本，末尾一行完整地址指向 docs/CHANGELOG_更早.md；第一节「## vX.Y.Z（YYYY-MM-DD）」、
     一句话 → 升级须知（面板改版、配置页、默认行为变了的、要你动手的放最前）→ 各块、「修了」写了差距编号、有「测试」；
-    没有 5 位以上的数字。「新手 / 体检 / 花费…各块都在、修了 15 个以上编号」查统一改造那一版（v0.4.0，在 docs/CHANGELOG_更早.md）
+    没有 5 位以上的数字。第一节（v0.6.0）查这一版的词（十个页面、LivingMemory、召回、批量撤销、cases、unblock_many、导出）；
+    第二节（v0.5.0）照旧查它那套词；「新手 / 体检 / 花费…各块都在、修了 15 个以上编号」查统一改造那一版（v0.4.0，在 docs/CHANGELOG_更早.md）
   G i18n：zh-CN / en-US / ja-JP / ru-RU 四个文件、合法 JSON、嵌套写法（没有点号键）；views / pages 两套面板标题都在、一样；
     zh-CN、ja-JP、ru-RU 只写面板标题；en-US 的 metadata 三项是英文，config 正好是默认露出来的几项 + 各组的 show_advanced +
     「还要调别的」下拉框 + 总开关组的那两项（高级项先不翻）
@@ -54,7 +58,7 @@ AUTHOR_GH = "https://github.com/Vegra85"
 REPO = "astrbot_plugin_fatfish_court"
 CATS = {"utility", "ai_context", "entertainment", "game", "media", "productivity", "integration", "platform_adapter", "provider_adapter", "other"}
 CJK = re.compile("[" + chr(0x4E00) + "-" + chr(0x9FFF) + "]")
-GROUP = {"court": "总开关", "fixup": "纠错庭", "block": "拉黑庭", "guard": "冒充核对", "appeal": "申诉"}
+GROUP = {"court": "总开关", "fixup": "纠错庭", "block": "拉黑庭", "guard": "冒充核对", "appeal": "申诉", "memory": "记忆联动"}
 
 
 def check(cond, msg, why=""):
@@ -216,10 +220,11 @@ DOC = read("docs/详细说明.md")
 DLINES = DOC.splitlines()
 DSECS = sections(DOC)
 dheads = [h for h, _ in DSECS]
-ORDER = ["它具体做什么", "花多少钱", "和别的插件一起装", "配置", "指令", "面板", "隐私", "已知限制", "给别的插件用的接口", "测试", "鱼力max 系列"]
+ORDER = ["它具体做什么", "花多少钱", "和别的插件一起装", "配置", "指令", "面板", "和 LivingMemory 联动", "隐私", "已知限制",
+         "给别的插件用的接口", "测试", "鱼力max 系列"]
 check(DOC.startswith("# 鱼力max · 法庭：详细说明") and len(dheads) == len(ORDER) and all(h.startswith(w) for h, w in zip(dheads, ORDER)),
-      "docs/详细说明.md 的章节照模板的顺序：它具体做什么 → 花多少钱 → 和别的插件一起装 → 配置 → 指令 → 面板 → 隐私 → 已知限制 → "
-      "给别的插件用的接口 → 测试 → 系列", dheads)
+      "docs/详细说明.md 的章节照模板的顺序：它具体做什么 → 花多少钱 → 和别的插件一起装 → 配置 → 指令 → 面板 → 和 LivingMemory 联动 → "
+      "隐私 → 已知限制 → 给别的插件用的接口 → 测试 → 系列", dheads)
 dno = []
 for i, ln in enumerate(DLINES):
     if ln.startswith("## "):
@@ -244,8 +249,15 @@ check(fq_all.startswith(head2) and len(fq_all.splitlines()) == len(ids) + 2 and 
       == [fq_all.splitlines()[2 + ids.index("other")], fq_all.splitlines()[2]] and CK.faq_markdown([]) == head2,
       "faq_markdown(ids)：不给 = 整张表；给了只要这几行、按给的顺序、认不出的跳过")
 faq = sec(SECS, "常见问题")
-check(fq_first in faq and faq.lstrip().startswith("先发「/法庭 体检」") and DOCS_URL in faq,
-      "「常见问题」那张表 = core/checkup.py 的 faq_markdown(FAQ_IDS)（体检里每一项下面那条同一份）；表前一句叫先发体检、指向 docs 里另外几条", fq_first[:200])
+fq_rows = fq_first.splitlines()[2:]
+pos = [faq.find(ln) for ln in fq_rows]
+check(bool(fq_rows) and all(p >= 0 for p in pos) and pos == sorted(pos) and all(faq.count(ln) == 1 for ln in fq_rows)
+      and faq.lstrip().startswith("先发「/法庭 体检」") and DOCS_URL in faq,
+      "「常见问题」那张表 = core/checkup.py 的 faq_markdown(FAQ_IDS) 的每一行（顺序也照它；v0.6.0 的两行记忆联动插在最后一行前面）；"
+      "表前一句叫先发体检、指向 docs 里另外几条", (pos, fq_first[:200]))
+MEM_FAQ = ("装了 LivingMemory，面板「记忆联动」页写没连上", "想在 LivingMemory 里想得起")
+check(all(w in faq for w in MEM_FAQ) and "-1" in faq and "不限次数" in faq,
+      "README「常见问题」加了 v0.6.0 的两行（记忆联动没连上 / 同步失败、想让它想起某人的拉黑记录），并补了「不想有限制就填 -1」", MEM_FAQ)
 check({fid for _, fid in CK.FAQ_OF} <= set(CK.FAQ_IDS) and all(f"| {x['symptom']} |" in faq for x in CK.TROUBLES if x["id"] in CK.FAQ_IDS),
       "体检里带的常见问题（faq.q）都在 README「常见问题」那张表里、一字不差")
 lim = dsec("已知限制")
@@ -255,15 +267,20 @@ check(not miss, f"常见问题表 {len(ids)} 个症状，README 和 docs 里每�
 cfg_r = sec(SECS, "常用配置")
 shown_items = [(g, k, v) for g, s_ in SCHEMA.items() if s_.get("type") == "object" and not s_.get("condition")
                for k, v in s_["items"].items() if not v.get("condition") and not v.get("invisible")]
-rows_r = re.findall(r"^\| (.+?)（`([a-z_.]+)`） \| (.+?) \|", cfg_r, re.M)
+rows_all = re.findall(r"^\| (.+?)（`([a-z_.]+)`） \| (.+?) \|", cfg_r, re.M)
+rows_r = [r for r in rows_all if r[1] != "memory.enabled"]  # v0.6.0 另加的一行（收在「还要调别的」里，不算默认露出的）
 want_r = [(v["description"], f"{g}.{k}", shown(v.get("default"), v)) for g, k, v in shown_items]
 want_r.append((SCHEMA["show_section"]["description"], "show_section", shown(SCHEMA["show_section"]["default"], SCHEMA["show_section"])))
 check(sorted(rows_r) == sorted(want_r) and [k for _, k, _ in rows_r][-1] == "show_section",
       f"「常用配置」列的就是默认露出来的 {len(want_r)} 项（中文名、默认值一字不差；最后是「还要调别的」）", (rows_r, want_r))
+mem_row = next((r for r in rows_all if r[1] == "memory.enabled"), None)
+check(mem_row and mem_row[0] == SCHEMA["memory"]["items"]["enabled"]["description"] and mem_row[2] == "开"
+      and "LivingMemory" in cfg_r and "记忆联动" in cfg_r,
+      "「常用配置」另有一行「跟 LivingMemory 联动（memory.enabled）」：默认开、写了在「还要调别的」→「记忆联动」里、装了才生效", mem_row)
 check(all(w in cfg_r for w in ("显示高级项", "还要调别的", "开启 鱼力max · 法庭", "插件卡片右上的开关", "价格", "照样生效", DOCS_URL,
-                               "面板「体检明细」里能直接改", "不用重载插件", "配置弹窗开着时别在那边点保存")),
-      "「常用配置」写了：其余收在「显示高级项」/「还要调别的」里（「开启」也在里面）、停用 = 关掉卡片右上的开关、面板能直接改哪几项"
-      "（不重载插件；配置弹窗开着别点保存）、价格不在配置页显示了、完整的在 docs", cfg_r[-400:])
+                               "「去改」", "「快捷设置」", "不用重载插件", "配置弹窗开着时别在那边点保存")),
+      "「常用配置」写了：其余收在「显示高级项」/「还要调别的」里（「开启」也在里面）、停用 = 关掉卡片右上的开关、面板「去改」和「设置」页"
+      "「快捷设置」能直接改哪几项（不重载插件；配置弹窗开着别点保存）、价格不在配置页显示了、完整的在 docs", cfg_r[-400:])
 check("卡片底部的齿轮（插件配置）" in README and "WebUI 左侧「扩展功能」→「法庭面板」" in README and "「去改」" in README
       and not re.search(r"AstrBot 配置 →|本插件配置 →|插件列表里点「停用」|AI → 其他配置|系统配置 →", README + DOC),
       "README 模板 v4（十一）：配置在哪写「卡片底部的齿轮」、面板在哪写「WebUI 左侧「扩展功能」→「法庭面板」」，"
@@ -279,8 +296,10 @@ check(all(set(r) >= {"id", "name", "what", "why", "fix"} and r["kind"] == "astrb
       "AstrBot 自带的那几行只是给人看的：字段齐全、id 不跟让路表撞、不参与 match（体检里各有自己的规则）")
 cost = dsec("花多少钱")
 miss = [u for u, a in SP.AFTER.items() if a not in cost or f"| {u}" not in cost]
-check(not miss and "失败的不扣" in cost and "连着失败 5 次先停 10 分钟" in cost and "熔断" not in cost and "决策模型" in cost and "约 ¥" in cost,
-      "「花多少钱」：每个用途一行，「到上限以后」= core/spend.py 的 AFTER（面板花了多少同一份）；写了失败不扣、连续失败先停、为什么不用决策模型、钱写约 ¥x", miss)
+check(not miss and "失败的不扣" in cost and "连着失败 5 次先停 10 分钟" in cost and "熔断" not in cost and "决策模型" in cost and "约 ¥" in cost
+      and "六项都是花钱的每天上限" in cost and "= 不限次数" in cost,
+      "「花多少钱」：每个用途一行，「到上限以后」= core/spend.py 的 AFTER（面板花了多少同一份）；写了失败不扣、连续失败先停、"
+      "为什么不用决策模型、钱写约 ¥x、六项花钱上限 -1 = 不限", miss)
 conf_sec = dsec("配置")
 common_txt = conf_sec.split("### 高级", 1)[0]
 adv_txt = conf_sec.split("### 高级", 1)[1] if "### 高级" in conf_sec else ""
@@ -295,20 +314,40 @@ check(not bad_c and not bad_a, "配置表：每一项「中文名（`组.键`）
 n_rows = len([ln for ln in conf_sec.splitlines() if re.match(r"^\|.*（`[a-z_]+\.[a-z_]+`）", ln)])
 check(n_rows == len(common) + len(adv) and {f"{g}.{k}" for g, k, _ in common} == set(CK.BASIC),
       "配置表不多不少：配置表有几项就几行；「常用」那几项就是体检认的默认露出来的那几项", (n_rows, len(common) + len(adv)))
+SIX = ("fixup.judge_daily_max", "fixup.rewrite_daily_max", "fixup.web_daily_max",
+       "block.judge_daily_max", "block.dryrun_daily", "block.selftest_daily")
+bad6 = [k for k in SIX if not any(f"（`{k}`）" in ln and "= 不限" in ln for ln in adv_txt.splitlines())]
+check(not bad6, "v0.6.0：六项花钱的每天上限在配置表里写了「-1 = 不限（0 = 不调）」（法官 / 试审 / 试判 / 核对 / 重写 / 上网查）", bad6)
 ss_ = SCHEMA["show_section"]
 check(f"| {ss_['description']}（`show_section`） | 不调 |" in common_txt and "不在配置页显示" in conf_sec and "还要调别的" in adv_txt,
       "配置表：「还要调别的」在常用里；写明价格三项、老开关不在配置页显示（改过的照样生效）")
 pn = dsec("面板")
-check(all(w in pn for w in ("体检明细", "现在不理的人", "花了多少", "fishkit_panel.js", "拉黑庭", "纠错庭", "三个页签没了",
-                            "这一阵", "先不立案", "先别核对", "去改", "复制直达地址", "撤销")),
-      "docs「面板」一节写的是新面板（体检明细带「去改」、这一阵、现在不理的人、花了多少；共用的外壳；以前的三个页签去哪了）", pn[:200])
+check(all(w in pn for w in ("十个页面", "控制台", "总览", "运行监控", "案件队列", "记忆联动", "花费", "设置", "召回", "批量撤销", "导出",
+                            "court_panel.js", "court_pages_a.js", "court_pages_b.js", "fishkit_panel.js", "这一阵",
+                            "先不立案", "先别核对", "去改", "复制直达地址", "撤销", "显示完整号码"))
+      and "页签" not in pn,
+      "docs「面板」一节写的是新面板：十个页面各干什么、这一阵、案件队列检索 / 批量撤销 / 导出、新的外壳文件；不再说旧的页签",
+      pn[:200])
+lm = dsec("和 LivingMemory 联动")
+check(all(w in lm for w in ("本地存档", "唯一的真相", "召回", "memory.enabled", "memory.lessons", "memory.plugin_name",
+                            "没装 LivingMemory", "内部接口", "按会话", "按人格", "记忆联动：已连上 LivingMemory", "写到哪儿",
+                            "scope", "notes")),
+      "docs 有「和 LivingMemory 联动」一节：本地存档是唯一的真相、写什么 / 写到哪 / 从哪召回、三个配置项、没装照常、内部接口没契约、"
+      "`/法庭 记忆` 的回执、scope / notes", lm[:200])
+api = dsec("给别的插件用的接口")
+check(all(w in api for w in ("/astrbot_plugin_fatfish_court/cases", "/astrbot_plugin_fatfish_court/memory",
+                             "/astrbot_plugin_fatfish_court/export", "unblock_many", "lm_sync", "lm_search", "lm_recall")),
+      "docs「给别的插件用的接口」写了 v0.6.0 的新接口：cases / memory / export 和 action 的四个新 op", api[:200])
+lim = dsec("已知限制")
+check(all(w in lim for w in ("内部记忆引擎，没有契约", "按会话", "从 LivingMemory 找回名单", "200 条、30 天")),
+      "「已知限制」补了记忆联动的四条：内部接口没契约、LM 默认按会话 / 人格隔离、「事」的教训它想不起来、没做从 LM 找回名单、趋势按还留着的记录统计", lim[-200:])
 cmd = dsec("指令")
 court_sub = re.findall(r'@court_cmd\.command\("([^"]+)"\)', MAIN)
 fix_sub = re.findall(r'@fixup_cmd\.command\("([^"]+)"\)', MAIN)
 miss = [f"/法庭 {x}" for x in court_sub if f"`/法庭 {x}" not in cmd] + [f"/纠错 {x}" for x in fix_sub if f"`/纠错 {x}" not in cmd]
 check(len(court_sub) >= 10 and len(fix_sub) >= 5 and not miss and all(f"`{x}`" in cmd for x in ("/法庭", "/纠错"))
-      and "`/申诉" in cmd and 'APPEAL_CMD = "申诉"' in MAIN,
-      f"main.py 认的指令（/法庭 的 {len(court_sub)} 个、/纠错 的 {len(fix_sub)} 个、/申诉）README 都写了", miss)
+      and "`/申诉" in cmd and 'APPEAL_CMD = "申诉"' in MAIN and "`/法庭 记忆`" in cmd,
+      f"main.py 认的指令（/法庭 的 {len(court_sub)} 个、/纠错 的 {len(fix_sub)} 个、/申诉）都写了，外加 /法庭 记忆", miss)
 tst = dsec("测试")
 scripts = sorted(p.name for p in (ROOT / "tests").glob("*.py") if p.name.startswith(("test_", "e2e")))
 miss = [n for n in scripts if f"tests/{n}" not in tst]
@@ -346,17 +385,22 @@ check(not re.search(r"\]\((?!https?://|#)[^)]+\)", README + DOC), "没有相对�
 print("\n[F CHANGELOG：最近 3 个版本、第一节]")
 parts = re.split(r"(?m)^## ", CHANGELOG)
 top = parts[1] if len(parts) > 1 else ""
+second = parts[2] if len(parts) > 2 else ""
 vers = re.findall(r"(?m)^## (v\d+\.\d+\.\d+)", CHANGELOG)
 oldv = re.findall(r"(?m)^## (v\d+\.\d+\.\d+)", OLDER)
 check(len(vers) <= 3 and CHANGELOG.rstrip().splitlines()[-1].endswith(f"{AUTHOR_GH}/{REPO}/blob/main/docs/CHANGELOG_更早.md"),
       f"CHANGELOG 只留最近 3 个版本（{len(vers)} 个），末尾一行完整地址指向 docs/CHANGELOG_更早.md（十.5）", vers)
 check(OLDER.startswith("# 更新日志（更早的版本）") and "v0.1.0" in oldv and "v0.4.0" in oldv and not set(vers) & set(oldv),
       "更早的版本都在 docs/CHANGELOG_更早.md（不重复）", (vers, oldv))
-check(all(w in top for w in ("面板改版", "「体检」「花费」「哪里不对」三个页签没了", "体检明细", "花了多少", "还要调别的", "显示高级项", "价格"))
-      if top.startswith("v0.5") else True,
-      "v0.5.0 的升级须知写清（十.8）：面板改版（三个页签没了、在哪看）、「显示全部分组」换成「还要调别的」、哪些项不在配置页显示了", top[:300])
+check(top.startswith("v0.6") and all(w in top for w in ("十个页面", "LivingMemory", "召回", "批量撤销", "cases", "unblock_many", "导出",
+                                                        "-1", "不限次数",
+                                                        "**面板**", "**记忆联动**", "**接口**", "**隐私**", "**兼容与降级**", "**测试**")),
+      "第一节 v0.6.0 写清：面板十个页面、跟 LivingMemory 联动 / 召回、批量撤销、cases / unblock_many、导出、上限 -1 = 不限，各块齐全", top[:300])
+check(second.startswith("v0.5") and all(w in second for w in ("面板改版", "「体检」「花费」「哪里不对」三个页签没了", "体检明细", "花了多少",
+                                                              "还要调别的", "显示高级项", "价格")),
+      "第二节 v0.5.0 的升级须知照旧写清（十.8）：面板改版（三个页签没了、在哪看）、「显示全部分组」换成「还要调别的」、哪些项不在配置页显示了", second[:300])
 # v0.4.1：「新手 / 体检 / 面板 / 隐私 / 花费 / AstrBot 4.30 / 修了 / 测试 各块都在、修了带 15 个以上差距编号」是 v0.4.0（九个插件统一改造的
-#   那一版）那一节的规矩（以前第一节就是它，写死在这里）；之后的小版本照统一做法七.2「没有的块不写」：第一节只查
+#   那一版）那一节的规矩（以前第一节就是它，写死在这里）；之后的小版本照统一做法七.2「没有的块不写」：各节只查
 #   一句话 → **升级须知**（默认行为变了的、要你动手的）→ 各块、最后有「测试」，写了「修了」的带差距编号；各块的老规矩改查 v0.4.0 那一节
 big = next((p for p in re.split(r"(?m)^## ", OLDER)[1:] if p.startswith("v0.4.0（")), "")
 i_one, i_up = top.find("一句话："), top.find("**升级须知**")
@@ -417,7 +461,11 @@ check(str(em.get("display_name") or "").startswith("FatFish") and em.get("short_
       and not CJK.search(str(em.get("display_name")) + str(em.get("short_desc")) + str(em.get("desc"))),
       "en-US 的 metadata：display_name「FatFish · …」、short_desc、desc 都在，是英文", em)
 ec = ((en or {}).get("config") or {}) if isinstance(en, dict) else {}
-want_cfg = {"court": {"enabled", "show_advanced"}}  # 总开关组：收进「还要调别的」以前就翻好的两项留着
+want_cfg = {"court": {"enabled", "show_advanced"},  # 总开关组：收进「还要调别的」以前就翻好的两项留着
+            "memory": {"enabled", "lessons", "plugin_name"},  # v0.6.0：记忆联动那一组（BE-CFG 也翻了）
+            # v0.6.0：六项「每天上限」是高级项，但说明里加了「-1 = 不限」，一并翻了（别的高级项还是先不翻）
+            "block": {"judge_daily_max", "dryrun_daily", "selftest_daily"},
+            "fixup": {"judge_daily_max", "rewrite_daily_max", "web_daily_max"}}
 for g, k, _ in common:
     want_cfg.setdefault(g, set()).add(k)
 grp_ec = {g: v for g, v in ec.items() if g in GROUP}
@@ -430,7 +478,7 @@ check(got_cfg == want_cfg and items_ok and all((ec.get(g) or {}).get("descriptio
       and set(ec) == set(want_cfg) | {"show_section"} and ess.get("description") and ess.get("hint")
       and len(ess.get("labels") or []) == len(SCHEMA["show_section"]["options"]),
       "en-US 的 config 正好是默认露出来的那几项 + 各组的 show_advanced + 「还要调别的」（labels 跟 options 一样多）+ 总开关组那两项"
-      "（高级项先不翻）；每项都有 description 和 hint", (got_cfg, want_cfg, sorted(ec)))
+      "+ 记忆联动三项 + 六项每天上限（高级项里只翻这六项，说明里有「-1 = 不限」）；每项都有 description 和 hint", (got_cfg, want_cfg, sorted(ec)))
 check("First time" in str((ec.get("block") or {}).get("enabled", {}).get("hint", "")) and "First time" not in str((ec.get("fixup") or {}).get("hint", "")),
       "en-US：「第一次用」那句跟着挪到默认露出的第一项「开启拉黑庭」（十一.7）", (ec.get("block") or {}).get("enabled"))
 

@@ -947,7 +947,13 @@ need = [
     "core/verify.py",
     "core/lessons.py",
     "core/text.py",
+    "core/memory.py",
+    "core/panel_data.py",
     "views/panel/index.html",
+    "views/panel/court_panel.js",
+    "views/panel/court_pages_a.js",
+    "views/panel/court_pages_b.js",
+    "views/panel/court_panel.css",
 ]
 check(
     all((d / x).is_file() for x in need),
@@ -956,8 +962,11 @@ check(
 )
 lic = (d / "LICENSE").read_text(encoding="utf-8")
 check(lic.startswith("MIT License"), "许可证 MIT")
-html = (d / "views" / "panel" / "index.html").read_text(encoding="utf-8")
-html += (d / "views" / "panel" / "fishkit_panel.js").read_text(encoding="utf-8")  # v0.5.0：共用的面板外壳（apiGet / apiPost 在它里面）
+# v0.6.0：面板换成法庭自己的外壳（court_panel.js）+ 两个页面文件，apiGet / apiPost 在外壳里
+html = "\n".join(
+    (d / "views" / "panel" / x).read_text(encoding="utf-8")
+    for x in ("index.html", "court_panel.js", "court_pages_a.js", "court_pages_b.js")
+)
 check(
     all(x in html for x in ("教训", "最近的核对", "忘记某个人", "apiPost", "apiGet")),
     "面板：教训、最近的核对、忘记某个人（删数据），用 AstrBot 插件页面的接口",

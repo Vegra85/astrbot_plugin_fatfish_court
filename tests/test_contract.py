@@ -4,7 +4,8 @@
 查：① 键只增不减：冻结的 v0.3.2 键表（76 项）+ v0.4.0 加的（court.debug_raw、价格三项、重写 / 法官的每日上限、
    批 5 的冷却过几天 / 每人每小时 / 到上限以后 / 群主群管理员 / 不立案的群 / 门口全拦 / 自称的称呼、批 6 的卡片 / 群里提示、
    批 7 的试审 / 试判每天最多调几次法官）一个不少、组和类型都没变，
-   最外层还是那 5 组，v0.5.0 只多了一个「还要调别的」下拉框 show_section（统一做法十.3）；
+   最外层还是那 5 组，v0.5.0 只多了一个「还要调别的」下拉框 show_section（统一做法十.3），v0.6.0 又多一组 memory（记忆联动，
+   收在「还要调别的」里）；
 ② 每一项都归了「常用 / 高级 / 不在配置页显示」（以后新加的键：放进已有的组、挂上那一组的 show_advanced、让代码读到，再补进下面的分类表）；
 ③ 新手默认能看到的正好是那 5 项（≤ 8，跟 _fishkit/contract_check.py 同一套算法；v0.5.0 起「开启 鱼力max · 法庭」收进「还要调别的」）、
    ‼️ 两处（≤ 3）、obvious_hint 都配了 hint、每个 condition 的键在同一层（或「同组键.子键」往下）找得到；
@@ -102,11 +103,11 @@ ADDED_040 = {
     # v0.4.0 批 7（看卷宗 / 试审 / 试判）：试审、试判每天最多调几次法官
     "block.dryrun_daily": "int", "block.selftest_daily": "int",
 }
-GROUPS = ("court", "fixup", "block", "guard", "appeal")
+GROUPS = ("court", "fixup", "block", "guard", "appeal", "memory")
 # v0.5.0：最外层多了「还要调别的」下拉框（十.3）；十一.7（12-02）：拉黑庭排到最前（「第一次用」挂在默认露出的第一项「开启拉黑庭」上，
 #   要填的「通知谁」「法官用哪个模型」就在它下面），「还要调别的」紧跟两个默认露出的组，总开关组挪到下拉框后面（选了就出现在下拉框正下方）
-#   —— 只调顺序：键没改名、没挪组
-TOP = ("block", "fixup", "show_section", "court", "guard", "appeal")
+#   —— 只调顺序：键没改名、没挪组；v0.6.0（十二.5）：「还要调别的」末尾多一块「记忆联动」（memory）
+TOP = ("block", "fixup", "show_section", "court", "guard", "appeal", "memory")
 # 新手默认能看到的（统一做法二.4 法庭那一行；十.3 起「开启 鱼力max · 法庭」收进「还要调别的」→「总开关和排障」）
 COMMON = (
     "block.enabled",
@@ -117,7 +118,7 @@ COMMON = (
 )
 # 「显示高级项」开关：fixup / block 的各管自己组里的细项（总开关组、冒充核对、申诉整组收在最外层「还要调别的」里）
 TOGGLES = ("fixup.show_advanced", "block.show_advanced")
-SECTIONS = {"court": "总开关和排障", "guard": "冒充核对", "appeal": "申诉"}  # 「还要调别的」的选项 → labels
+SECTIONS = {"court": "总开关和排障", "guard": "冒充核对", "appeal": "申诉", "memory": "记忆联动"}  # 「还要调别的」的选项 → labels
 # 不在配置页显示的（invisible，键留着、值照样生效）：价格三项、老的「显示全部分组和高级项」
 HIDDEN = ("court.price_miss", "court.price_hit", "court.price_out", "court.show_advanced")
 # 收进「显示高级项」/「还要调别的」的（以后新加的键补在这里）
@@ -148,6 +149,8 @@ ADVANCED = (
     # 整组都是高级项
     "guard.enabled", "guard.admin_names", "guard.claim_titles",
     "appeal.enabled", "appeal.request", "appeal.days", "appeal.tip",
+    # v0.6.0（十二.5）：记忆联动（整组在「还要调别的」里）
+    "memory.enabled", "memory.lessons", "memory.plugin_name",
 )
 
 
@@ -434,11 +437,12 @@ TREE = ast.parse(MAIN_SRC)
 NOVAL = object()
 METHOD_GROUP = {"_c": "fixup", "_on": "fixup", "_list": "fixup", "_bf": "block", "_bon": "block", "_blist": "block"}
 SIG_DEFAULT = {"_on": True, "_bon": True, "_list": [], "_blist": []}
-RECV = {"fc": "fixup", "bc": "block", "gc": "guard", "ac": "appeal"}
+RECV = {"fc": "fixup", "bc": "block", "gc": "guard", "ac": "appeal", "mc": "memory"}
 check(all(s in MAIN_SRC for s in ("def _on(self, key, default=True)", "def _bon(self, key, default=True)",
                                    "def _c(self, key, default)", "def _bf(self, key, default)", "def _blist(self, key, sub=None)",
                                    "def _list(self, key)", 'self.fc = Sub(self.config, "fixup")', 'self.bc = Sub(self.config, "block")',
-                                   'self.gc = Sub(self.config, "guard")', 'self.ac = Sub(self.config, "appeal")')),
+                                   'self.gc = Sub(self.config, "guard")', 'self.ac = Sub(self.config, "appeal")',
+                                   'self.mc = Sub(self.config, "memory")')),
       "读配置的几个小函数还是这几种写法（这个测试按它们找）")
 
 
@@ -504,11 +508,35 @@ check(not unknown, "main.py 读的每一项 schema 里都有（没有的 = 用�
 sa_read = sorted({ln for p, _, ln in READS if p.endswith(".show_advanced")})
 check(not sa_read and not re.search(r"[\"']show_section[\"']", MAIN_SRC),  # 代码里不拿它当键读（说明文字里提到它不算）
       "show_advanced、show_section 只管配置页显示什么，代码不读（「关着只是收起来：改过的照样生效」）", sa_read)
+def core_reads_config(p, *, schema_ok=True):
+    """core/ 里这段**代码**读不读插件配置：self.config / Sub(...) / 源码里写死了 _conf_schema 这个名字。
+    v0.6.0：注释和 docstring 里提到配置表不算（core/memory.py 的说明里写了 _conf_schema 的行号，它本身不读配置，
+    配置由 main.py 的 cfg(k) 传进来）"""
+    try:
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return False
+    docs = set()
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            body = getattr(n, "body", None) or []
+            if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant) \
+                    and isinstance(body[0].value.value, str):
+                docs.add(id(body[0].value))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Attribute) and n.attr == "config" and isinstance(n.value, ast.Name) and n.value.id == "self":
+            return True
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "Sub":
+            return True
+        if schema_ok and isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and "_conf_schema" in n.value:
+            return True
+    return False
+
+
 core_cfg = [p.name for p in sorted((d / "core").glob("*.py"))
-            if re.search(r"self\.config\b|\bSub\(", p.read_text(encoding="utf-8"))
-            or (p.name != "checkup.py" and "_conf_schema" in p.read_text(encoding="utf-8"))]
+            if core_reads_config(p, schema_ok=(p.name != "checkup.py"))]
 check(not core_cfg, "core/ 不直接读插件配置（都由 main.py 的 _refresh_cfg 交给它们），这个测试只查 main.py 就够；"
-      "core/checkup.py 只读配置表（_conf_schema.json：配置项的中文名、去哪改），不读配的值", core_cfg)
+      "core/checkup.py 只读配置表（_conf_schema.json：配置项的中文名、去哪改），不读配的值；说明里提到配置表不算", core_cfg)
 
 
 # ═══════════════ 6 默认值：schema == 代码兜底 ═══════════════
@@ -610,8 +638,11 @@ badt = [p for p in CPATHS if p in ITEMS and not (
 check(not badt, "范围的两头跟项的类型一样（int 项写整数、float 项写小数）", [(p, lim_of(p)) for p in badt])
 outd = [(p, lim_of(p), ITEMS[p]["default"]) for p in CPATHS if p in ITEMS and not lim_of(p)[0] <= ITEMS[p]["default"] <= lim_of(p)[1]]
 check(not outd, "默认值都在范围里", outd)
-neg = [(p, lim_of(p)) for p in CPATHS if lim_of(p)[0] < 0 or lim_of(p)[1] >= 10000]
-check(not neg, "下限都不是负数、上限不超过 4 位数（日志兜底会把 5 位以上的数换成 [号]）", neg)
+UNLIM = ("fixup.judge_daily_max", "fixup.rewrite_daily_max", "fixup.web_daily_max",
+         "block.judge_daily_max", "block.dryrun_daily", "block.selftest_daily")  # v0.6.0：这六项每天上限下限是 -1（= 不限）
+neg = [(p, lim_of(p)) for p in CPATHS if (lim_of(p)[0] < 0 and p not in UNLIM) or (p in UNLIM and lim_of(p)[0] != -1)
+       or lim_of(p)[1] >= 10000]
+check(not neg, "下限都不是负数 —— 只有六项每天上限例外（下限 -1 = 不限，别的项不许是负的）、上限不超过 4 位数（日志兜底会把 5 位以上的数换成 [号]）", neg)
 GATES = ("block.cool_min", "block.retrial_min_total", "block.second_min", "block.delete_min_total", "block.delete_min_days")
 check(all(lim_of(p) and lim_of(p)[1] >= 3650 for p in GATES) and (lim_of("block.window_days") or (0, 0))[1] >= 3650,
       "夹值只往安全的方向走：判删除的几道门槛上限放得很宽（不会把更严的门槛调松）；卷宗天数上限 ≥ 10 年（不会因为夹值提前删掉记着的话）",

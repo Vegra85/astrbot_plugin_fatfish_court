@@ -84,7 +84,51 @@ def finish(roots):
     sys.exit(1 if bad else 0)
 
 
-def free_port():
+_EXCLUDED = None
+
+
+def _excluded_ports():
+    """Windows 的「保留端口段」（Hyper-V / WSL / winnat 占着的）：AstrBot 往里绑会 WinError 10013（不是「被占用」，是「不许用」）。
+    netsh 查一次缓存；非 Windows / 没有 netsh → 空集合。"""
+    global _EXCLUDED
+    if _EXCLUDED is not None:
+        return _EXCLUDED
+    _EXCLUDED = set()
+    try:
+        out = subprocess.run(["netsh", "interface", "ipv4", "show", "excludedportrange", "protocol=tcp"],
+                             capture_output=True, text=True, timeout=20).stdout
+        for a, b in re.findall(r"^\s*(\d{2,5})\s+(\d{2,5})", out, re.M):
+            if int(a) <= int(b):
+                _EXCLUDED.update(range(int(a), int(b) + 1))
+    except Exception:  # noqa: BLE001 —— 查不到就当没有（Linux CI 上没有 netsh）
+        pass
+    return _EXCLUDED
+
+
+def _can_bind(port, host="127.0.0.1"):
+    s = socket.socket()
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind((host, port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def free_port(tries=40):
+    """一个现在真能绑的端口：候选端口再用 wildcard（0.0.0.0）和 127.0.0.1 各试一次 —— 只绑 127.0.0.1 试得出来、
+    换成 AstrBot / hypercorn 那种绑法却可能 WinError 10013（Windows 的保留端口段）。保留段里的直接跳过。"""
+    bad = _excluded_ports()
+    for _ in range(tries):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        p = s.getsockname()[1]
+        s.close()
+        if p in bad or not _can_bind(p, "0.0.0.0") or not _can_bind(p):
+            continue
+        return p
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     p = s.getsockname()[1]
@@ -561,17 +605,47 @@ class Bot:
         return [x for x in self.log_text().splitlines() if "[法庭]" in x or "[纠错]" in x]
 
     async def start(self, qq):
-        n0 = self.log_text().count(f"[法庭] v{VER} 已启用")
-        self.proc = subprocess.Popen([ASTRBOT, "run"], cwd=self.root, env=self.env, stdout=self.log, stderr=subprocess.STDOUT)
-        self.qq = qq
-        await qq.connect(self.ws_port)
-        end = time.monotonic() + 60 * SLOW
-        while time.monotonic() < end and self.log_text().count(f"[法庭] v{VER} 已启用") <= n0:
-            await asyncio.sleep(0.5)
-        await asyncio.sleep(3)
-        if self.session is None:
-            self.session = aiohttp.ClientSession()
-        return qq
+        """起 AstrBot、等假 QQ 连上反向 WebSocket。
+
+        Windows 上第一次绑端口偶尔会吃 WinError 10013（系统保留端口段 / 上一轮进程没退干净）：这时 AstrBot 起得来、但 NapCat 那个
+        平台任务直接失败，假 QQ 怎么都连不上。这种一次性的环境问题不该让整轮测试白跑 —— 认出来就换一对端口、改配置、重来（最多三次）。
+        """
+        last = None
+        for attempt in range(3):
+            n0 = self.log_text().count(f"[法庭] v{VER} 已启用")
+            self.proc = subprocess.Popen([ASTRBOT, "run"], cwd=self.root, env=self.env, stdout=self.log, stderr=subprocess.STDOUT)
+            self.qq = qq
+            try:
+                await qq.connect(self.ws_port)
+            except RuntimeError as e:  # 只有「连不上」这一种：看看是不是端口被系统拒了
+                last = e
+                refused = re.search(r"WinError 10013|PermissionError.*bind|Address already in use|WinError 10048", self.log_text())
+                if attempt == 2 or not refused:
+                    raise
+                self._say(f"端口 {self.ws_port} 没绑上（{refused.group(0)[:40]}）：换一对端口重来（第 {attempt + 2} 次）")
+                await self.stop()
+                self.ws_port, self.dash_port = free_port(), free_port()
+                self.env["DASHBOARD_PORT"] = str(self.dash_port)
+                ws, dash = self.ws_port, self.dash_port
+
+                def use_new_ports(cfg, _ws=ws, _dash=dash):
+                    cfg["platform"][0]["ws_reverse_port"] = _ws
+                    cfg.setdefault("dashboard", {}).update(port=_dash)
+
+                self.patch_cmd(use_new_ports)
+                continue
+            end = time.monotonic() + 60 * SLOW
+            while time.monotonic() < end and self.log_text().count(f"[法庭] v{VER} 已启用") <= n0:
+                await asyncio.sleep(0.5)
+            await asyncio.sleep(3)
+            if self.session is None:
+                self.session = aiohttp.ClientSession()
+            return qq
+        raise last  # 三次都不行：照实抛（测试里看得到原因）
+
+    def _say(self, text):
+        """测试输出一行（跟 check 一样的缩进，能看出重试过）"""
+        print(f"  [环境] {text}")
 
     async def stop(self, graceful=False):
         """停 AstrBot。graceful=False：SIGTERM —— AstrBot 没装 SIGTERM 的处理，进程直接没了、插件的 terminate 不会跑（像 docker stop、

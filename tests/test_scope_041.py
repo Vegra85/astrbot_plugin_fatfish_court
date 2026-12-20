@@ -519,9 +519,11 @@ doc = (d / "docs" / "详细说明.md").read_text(encoding="utf-8")
 check("教训的三种范围" in doc and "| 事（默认） |" in doc and "| 人 |" in doc and "| 群 |" in doc and "附属人" in doc,
       "docs/详细说明.md 教训那节写了三种范围和附属人")
 cl = (d / "CHANGELOG.md").read_text(encoding="utf-8")
+older = (d / "docs" / "CHANGELOG_更早.md").read_text(encoding="utf-8")
 # v0.4.2：第一节不一定是 v0.4.1 了（统一做法六.5：别写死第一节）→ 找 v0.4.1 那一节
-sec041 = next((p_ for p_ in cl.split("\n## ")[1:] if p_.startswith("v0.4.1（2026-11-27）")), "")
-check(sec041 and "court-C5" in sec041, "CHANGELOG 里有 v0.4.1 那一节、写了 court-C5")
+# v0.6.0：CHANGELOG 只留最近 3 版，v0.4.1 那节挪到 docs/CHANGELOG_更早.md → 两份里一起找（原文没动）
+sec041 = next((p_ for p_ in (cl + "\n## " + older).split("\n## ")[1:] if p_.startswith("v0.4.1（2026-11-27）")), "")
+check(sec041 and "court-C5" in sec041, "CHANGELOG（或 docs/CHANGELOG_更早.md）里有 v0.4.1 那一节、写了 court-C5")
 me = Path(__file__).resolve()
 txt = me.read_text(encoding="utf-8")
 check(not re.findall(r"\d{6,}", txt.replace("1_800_000_000", "")), "这个文件里没有 6 位以上的数（号码都是编的 5 位数）")

@@ -356,6 +356,19 @@ class BlockCourt:
         except Exception:
             pass
 
+    def _memory_changed(self, uid):
+        """v0.6.0（十二.5）：这个人的名单状态刚变了（判冷却 / 永久不理 / 存档写不进照旧冷却）→ 告诉记忆联动那一层。
+
+        判完几秒内就把这一条镜过去（不等桥每 30 秒自己跟本地比一遍）；io 没给这个方法 / 它抛错 → 什么都不做：
+        本地存档永远是唯一的真相，LM 那边慢一点补上也不影响判案、拦人。"""
+        fn = getattr(self.io, "memory_changed", None)
+        if not callable(fn):
+            return
+        try:
+            fn(uid)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _spawn(self, coro):
         try:
             return self.io.spawn(coro)
@@ -492,6 +505,7 @@ class BlockCourt:
             until = st.start_cool(uid, name, why, conv, now=now, by=by)
             if not until:
                 return {"result": "存档坏了", "why": "存档写不进去：这次没冷却"}
+            self._memory_changed(uid)  # v0.6.0：只冷却、不开庭（到上限）→ 让记忆联动镜过去
             st.note_try(
                 uid,
                 name,
@@ -543,6 +557,7 @@ class BlockCourt:
             protect=role,
         ):
             until = st.start_cool(uid, name, why, conv, now=now, by=by) or until
+            self._memory_changed(uid)  # v0.6.0：案子没记上、只冷却 → 让记忆联动镜过去
             self.log(
                 f"{self._wl(name, uid)}（{self._pv(why)}）→ 案子记不上 → 只冷却到 {md(until)}、不开庭"
             )
@@ -894,6 +909,7 @@ class BlockCourt:
                 u2 = until
                 if not did:
                     u2 = st.start_cool(uid, name, why, conv, case=cid) or until
+                self._memory_changed(uid)  # v0.6.0：执行到一半出错也落了名单（照旧冷却）→ 让记忆联动镜过去
                 st.close_case(
                     cid, result=res, result_why=rwhy, cool_until=int(u2), ev=[]
                 )
@@ -1008,6 +1024,7 @@ class BlockCourt:
                 if res == "冷却":
                     judged = st.judged_add(uid, "冷却", now)
                     st.mark_cooled(uid, u2, cid, now)
+                self._memory_changed(uid)  # v0.6.0：判了冷却 → 让记忆联动镜过去（判完几秒内，不用等下一轮对账）
             else:
                 rwhy = (
                     rwhy + "；" if rwhy else ""
@@ -1125,12 +1142,14 @@ class BlockCourt:
             u2 = st.start_cool(
                 uid, name, why, "" if w else conv, now=now, case=cid, by=by
             )
+            self._memory_changed(uid)  # v0.6.0：名单写不进去、照旧冷却了 → 让记忆联动镜过去
             return dict(
                 out,
                 result="冷却",
                 why="存档写不进去 → 没进永久不理的名单（照旧冷却）",
                 until=u2 or 0,
             )
+        self._memory_changed(uid)  # v0.6.0：进了永久不理的名单 → 让记忆联动镜过去（判完几秒内）
         stt["done"] = "删除"
         out["judged"] = st.judged_add(uid, "删除", now)
         if fm == "off":

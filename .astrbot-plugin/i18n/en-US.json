@@ -35,6 +35,18 @@
         "description": "Show advanced options",
         "hint": "Off only folds them away: advanced options you changed still apply."
       },
+      "judge_daily_max": {
+        "description": "Model calls per day for the judge",
+        "hint": "Every first hearing, second hearing and retrial counts (failed calls do not). -1 = no limit, 0 = never call. When the cap is hit: first / second hearing lets the person off lightly as \"not judged\", retrials stay unchanged."
+      },
+      "dryrun_daily": {
+        "description": "Judge calls per day for a dry run",
+        "hint": "\"/法庭 试审 <who> 确认\": calls the judge once with that person's current case file and does nothing else, so it does not use the judge's quota (failed calls do not count). -1 = no limit, 0 = dry run unavailable."
+      },
+      "selftest_daily": {
+        "description": "Judge calls per day for a self-test",
+        "hint": "\"/法庭 试判\": runs the judge over the 19 built-in scenarios (it does not use the judge's quota); one round = 19 calls × times per scenario, and a round does not start unless the rest of the quota can finish it. -1 = no limit, 0 = self-test unavailable."
+      },
       "hint": "No blocking over one angry remark: the model can only file a case, a judge rules from the person's own quoted messages, cooldown only after a ruling, ends on its own, appeals allowed."
     },
     "fixup": {
@@ -51,6 +63,18 @@
       "show_advanced": {
         "description": "Show advanced options",
         "hint": "Off only folds them away: advanced options you changed still apply."
+      },
+      "judge_daily_max": {
+        "description": "Checks per day",
+        "hint": "Stops someone from burning money by spamming \"you are wrong\"; when the cap is hit the case is only filed and not checked (failed calls do not count). -1 = no limit, 0 = no check (the same applies when the chat model does the checking)."
+      },
+      "rewrite_daily_max": {
+        "description": "Rewrites per day",
+        "hint": "When a digits-only reply yields no digits, asking the chat model to rewrite it once counts once (failed calls do not count); when the cap is hit it is not rewritten (that reply is withheld). -1 = no limit, 0 = no rewrite."
+      },
+      "web_daily_max": {
+        "description": "Web searches per day",
+        "hint": "Each search is billed by the search provider configured in AstrBot; when the cap is hit it still checks but does not search the web. -1 = no limit, 0 = no web search."
       }
     },
     "show_section": {
@@ -60,7 +84,8 @@
         "None",
         "Master switch and troubleshooting",
         "Impersonation check",
-        "Appeals"
+        "Appeals",
+        "Memory bridge"
       ]
     },
     "court": {
@@ -72,6 +97,21 @@
       "show_advanced": {
         "description": "Show all groups and advanced options",
         "hint": "Left over from older versions (no longer shown): pick what to adjust in \"More settings\" at the top level instead."
+      }
+    },
+    "memory": {
+      "description": "Memory bridge",
+      "enabled": {
+        "description": "Link with LivingMemory",
+        "hint": "Only works when LivingMemory is installed: a copy of the block list, the people on it and the lessons goes into its memory, so the bot remembers why someone was put on cooldown when it talks to them. Without LivingMemory the court works as usual."
+      },
+      "lessons": {
+        "description": "Sync lessons too",
+        "hint": "Off = only the block list is mirrored; lessons stay in the court (fact-checking and lessons keep working, they just do not go into LivingMemory's memory)."
+      },
+      "plugin_name": {
+        "description": "LivingMemory plugin name (usually leave it)",
+        "hint": "Used to find the plugin; only change it if you installed a renamed copy (the plugin folder name, e.g. astrbot_plugin_livingmemory)."
       }
     }
   }
